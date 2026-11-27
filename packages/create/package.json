@@ -1,0 +1,38 @@
+{
+  "name": "@nightx/create",
+  "version": "0.0.0",
+  "description": "nightx 项目脚手架：monorepo（pnpm 工作区 + Turborepo）与 nest（单包 NestJS）两套模板",
+  "license": "MIT",
+  "author": "nightx <qufeng33@hotmail.com>",
+  "bin": {
+    "create-nightx": "dist/create.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "check": "vp check && node scripts/check-versions.ts",
+    "test": "vp test",
+    "prepack": "vp pack"
+  },
+  "devDependencies": {
+    "@clack/prompts": "1.9.0",
+    "@types/node": "26.6.11",
+    "@types/validate-npm-package-name": "4.0.2",
+    "rollup-plugin-license": "3.7.2",
+    "std-env": "4.3.0",
+    "tsrs": "catalog:",
+    "validate-npm-package-name": "8.0.0",
+    "vite-plus": "catalog:",
+    "yaml": "2.9.1"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

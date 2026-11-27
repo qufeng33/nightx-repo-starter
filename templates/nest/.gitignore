@@ -1,0 +1,8 @@
+# 依赖与构建产物
+node_modules/
+dist/
+
+# 本地环境变量；.env.example 用于提交示例
+.env
+.env.*
+!.env.example

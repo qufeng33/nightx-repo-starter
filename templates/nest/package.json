@@ -1,0 +1,24 @@
+{
+  "name": "template-nest",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "vp check"
+  },
+  "devDependencies": {
+    "tsrs": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.23.0",
+      "onFail": "download"
+    },
+    "runtime": {
+      "name": "node",
+      "version": "26.13.1",
+      "onFail": "download"
+    }
+  }
+}

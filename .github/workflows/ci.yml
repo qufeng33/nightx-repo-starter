@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# 同一个拉取请求有新提交时取消旧的运行；main 上的每个提交都跑完。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: check 与 test（${{ matrix.os }}）
+    # 生成器支持 Linux 与 macOS，没有在 Windows 上验证，见根 README 的「环境要求」。
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 按根目录 package.json 的 devEngines 安装 pnpm 与 Node.js，再安装依赖。
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+
+      - run: pnpm check
+      # pnpm/setup 只安装 node，端到端测试中的 npm exec 用的是运行器镜像自带的 npm。
+      - run: pnpm test
