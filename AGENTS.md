@@ -8,7 +8,7 @@
 - 两套模板是独立的工作区，在各自目录中安装和运行命令。
 - 根 `package.json` 只声明 `vite-plus`；升级依赖时三个工作区一起改。
 - 直接依赖写精确版本，选版本前用 `pnpm view <包> dist-tags` 看全部标签。
-- 升级 vite-plus 时，按模板 README 的「升级」一节同步 `catalog.vite` 与 `catalog.tsrs`。
+- 升级 vite-plus 时，包括 Renovate 开的拉取请求，在同一分支上按模板 README 的「升级」一节同步 `catalog.vite` 与 `catalog.tsrs`。
 
 ## 模板
 
