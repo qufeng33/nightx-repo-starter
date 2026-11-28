@@ -17,6 +17,11 @@
 
   packageRules: [
     {
+      // github-actions 管理器给每个 Action 设了「<依赖> action」，盖过上面的 commitMessageTopic。
+      matchManagers: ["github-actions"],
+      commitMessageTopic: "{{depName}}",
+    },
+    {
       // vite-plus 精确依赖这两项，它们随 vite-plus 一起手动升级，步骤见模板 README 的「升级」一节。
       matchPackageNames: ["tsrs", "@voidzero-dev/vite-plus-core"],
       enabled: false,
