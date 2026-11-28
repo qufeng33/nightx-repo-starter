@@ -9,13 +9,8 @@ import { PACKED_DOTFILES } from "./src/dotfiles.ts";
 
 const templatesDir = path.resolve(import.meta.dirname, "../../templates");
 
+// fmt 与 lint 配置在仓库根目录的 vite.config.ts。
 export default defineConfig({
-  fmt: {},
-  lint: {
-    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
-    rules: { "vite-plus/prefer-vite-plus-imports": "error" },
-    options: { typeAware: true, typeCheck: true },
-  },
   pack: {
     entry: ["src/create.ts"],
     platform: "node",

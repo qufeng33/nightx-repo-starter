@@ -17,7 +17,7 @@
   },
   "scripts": {
     "build": "vp pack",
-    "check": "vp check && node scripts/check-versions.ts",
+    "check": "node scripts/check-versions.ts",
     "test": "vp test",
     "prepack": "vp pack"
   },
