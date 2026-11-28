@@ -9,6 +9,7 @@ package.json            根工作区：devEngines、vite-plus 与转到成员执
 pnpm-workspace.yaml     工作区成员、catalog 与 overrides
 vite.config.ts          整个仓库的格式化、lint 与提交前检查的配置
 .gitattributes          所有文本文件以 LF 换行检出与提交
+LICENSE                 MIT 许可证全文，GitHub 据此识别许可证，不要加入其他内容
 AGENTS.md               给 AI 编程代理的规则
 .vite-hooks/            git hook
 .github/workflows/      CI 与拉取请求标题检查
@@ -17,6 +18,7 @@ packages/create/        生成器 @nightx/create
   src/                  命令入口
   scripts/              版本一致性检查
   test/                 端到端测试
+  LICENSE               随包发布的许可证，另外写明模板文件以 CC0 1.0 发布
 templates/
   monorepo/             monorepo 模板
   nest/                 nest 模板
