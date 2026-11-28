@@ -12,6 +12,7 @@ vite.config.ts          整个仓库的格式化、lint 与提交前检查的配
 AGENTS.md               给 AI 编程代理的规则
 .vite-hooks/            git hook
 .github/workflows/      CI 与拉取请求标题检查
+.github/renovate.json5  Renovate 的依赖更新配置
 packages/create/        生成器 @nightx/create
   src/                  命令入口
   scripts/              版本一致性检查
@@ -55,6 +56,7 @@ pnpm build   # 构建 packages/create/dist，并把模板复制进去
 - **提交前检查：** `pnpm install` 时安装 git hook。提交时对暂存的文件运行 `vp check --fix`，格式问题自动修正，lint 或类型错误使提交失败。
 - **CI：** 推送到 main 与拉取请求时，在 Ubuntu 与 macOS 上运行 `pnpm check` 与 `pnpm test`，并用 zizmor 检查工作流的安全问题，「CI 通过」汇总这些任务的结果；拉取请求另检查标题。
 - **版本一致性：** 三个工作区中，同一个依赖、`overrides` 中同一个选择器与 `devEngines` 的版本必须相同，`pnpm check` 会检查。升级时三处一起改。
+- **依赖更新：** Renovate 开拉取请求升级依赖，同一个依赖在三个工作区的升级放在同一个拉取请求中。vite-plus 的升级要在同一分支上补改 `catalog.vite` 与 `catalog.tsrs`，见模板 README 的「升级」一节。
 - **端到端测试：** 打包后在系统临时目录中分别经 `npm exec` 与 `pnpm dlx` 生成项目，确认文件与模板一致，再在其中安装依赖、运行项目自己的命令。其余用例覆盖参数、目录状态与写入失败后的回滚。
 - **手动验证：** 逐项回答的提问流程与 Node.js 版本检查没有自动化测试。改动后运行 `pnpm build`，再在临时目录中运行 `node <本仓库>/packages/create/dist/create.mjs`；旧版 Node.js 用 `pnx node@24 packages/create/dist/create.mjs` 检查。
 - **打包：** 发布包只含 `dist`，运行时依赖全部打进产物。`packages/create/vite.config.ts` 的 `pack.deps.onlyBundle` 列出允许打进产物的依赖，名单以外的依赖使构建失败；被打包依赖的许可证写入 `dist/THIRD-PARTY-LICENSES.md`。
@@ -68,10 +70,11 @@ pnpm build   # 构建 packages/create/dist，并把模板复制进去
 4. 只能压缩合并。在仓库目录中运行：
 
    ```bash
-   gh pr view <编号> --json body --jq .body | gh pr merge <编号> --squash --delete-branch --body-file -
+   gh pr view <编号> --json body --jq '.body | gsub("(?s)<!--.*?-->"; "") | sub("\\s+$"; "")' |
+     gh pr merge <编号> --squash --delete-branch --body-file -
    ```
 
-   它把描述原样作为提交正文，删除远端与本地分支；当前在该分支上时，先切回 main 并快进到最新提交。GitHub 默认生成的正文会在 72 个字符处折行，在网页上合并时要先删掉这些折行。
+   它把描述去掉 HTML 注释后作为提交正文（Renovate 会在描述末尾加一行注释），删除远端与本地分支；当前在该分支上时，先切回 main 并快进到最新提交。GitHub 默认生成的正文会在 72 个字符处折行，在网页上合并时要先删掉这些折行。
 
 main 不能直接推送、强制推送或删除。不在本地 main 上提交，更新时用 `git pull --ff-only`。
 

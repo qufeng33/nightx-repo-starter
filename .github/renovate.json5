@@ -1,0 +1,25 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["config:recommended", "helpers:pinGitHubActionDigests"],
+  dependencyDashboard: { enabled: false },
+
+  // 拉取请求标题写成「deps: 升级 <依赖> 到 <版本>」，见 CONTRIBUTING.md 的「标题」一节。
+  semanticCommits: "disabled",
+  commitMessagePrefix: "deps:",
+  commitMessageAction: "升级",
+  commitMessageTopic: "{{depName}}",
+  commitMessageExtra: "到 {{#if newVersion}}{{{newVersion}}}{{else}}{{{newDigestShort}}}{{/if}}",
+
+  // 压缩合并时，拉取请求的描述成为 main 上的提交正文，所以描述只列出每个依赖的版本变化。
+  // 内置的表格前有一句固定的英文，所以用逐个依赖渲染的附注；内容相同的附注只保留一条。
+  prBodyTemplate: "{{{notes}}}",
+  prBodyNotes: ["- {{{depName}}}：{{#if displayFrom}}{{{displayFrom}}} → {{/if}}{{{displayTo}}}"],
+
+  packageRules: [
+    {
+      // vite-plus 精确依赖这两项，它们随 vite-plus 一起手动升级，步骤见模板 README 的「升级」一节。
+      matchPackageNames: ["tsrs", "@voidzero-dev/vite-plus-core"],
+      enabled: false,
+    },
+  ],
+}
