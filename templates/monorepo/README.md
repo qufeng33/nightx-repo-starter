@@ -90,20 +90,13 @@ vite.config.ts          全仓共用的格式化、lint 与类型检查配置
 
 ## 已知上游问题
 
-下列问题影响本项目当前的配置。升级相关依赖时逐条复查；问题修复后删除对应条目，并撤销它要求的规避措施。状态核对于 2026-11-27。
+下列问题影响本项目当前的配置。升级相关依赖时逐条复查；问题修复后删除对应条目，并撤销它要求的规避措施。状态核对于 2026-11-28。
 
 ### TypeScript 7.0 没有稳定的编译器 API
 
 - **影响：** TypeScript 7.0 的 `typescript` 包根导出只有版本信息，编译器接口只以实验性的 `unstable/*` 子路径提供。Vite+ 内置的 tsdown 0.23.4 生成类型声明时，未开启 `isolatedDeclarations` 就要求安装 `typescript` 包，并提示尚不支持 7.0。
 - **处置：** 不安装 `typescript` 包，类型检查由 tsrs 完成。需要输出类型声明的库开启 `isolatedDeclarations`，由 Oxc 生成声明。
 - **复查：** TypeScript 7.1 正式发布时。
-
-### tsrs 偶发段错误或误报 TS2307
-
-- **跟踪：** [oxc-project/tsrs#1114](https://github.com/oxc-project/tsrs/issues/1114)（OPEN，单个报告，尚未确认）。
-- **影响：** 报告称同一个未改动的项目上，tsrs 随机段错误，或对存在的文件报告 TS2307。
-- **处置：** 类型检查失败时先在本地复现。无法复现的段错误或 TS2307 记录现场，补充到该 issue。
-- **复查：** issue 关闭，或 vite-plus 升级内置的 tsrs。
 
 ### 关闭 `skipLibCheck` 时 Drizzle 的声明文件报错
 
