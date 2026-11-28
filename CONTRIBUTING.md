@@ -57,7 +57,7 @@ pnpm build   # 构建 packages/create/dist，并把模板复制进去
 - **格式化与 lint：** 只在根目录的 `vite.config.ts` 中配置，写在 `packages/create` 的配置里不起作用。格式化覆盖整个仓库；lint 与类型检查跳过模板，模板用自己的配置。
 - **提交前检查：** `pnpm install` 时安装 git hook。提交时对暂存的文件运行 `vp check --fix`，格式问题自动修正，lint 或类型错误使提交失败。
 - **CI：** 推送到 main 与拉取请求时，在 Ubuntu 与 macOS 上运行 `pnpm check` 与 `pnpm test`，并用 zizmor 检查工作流的安全问题，「CI 通过」汇总这些任务的结果；拉取请求另检查标题。
-- **版本一致性：** 三个工作区中，同一个依赖、`overrides` 中同一个选择器与 `devEngines` 的版本必须相同，`pnpm check` 会检查。升级时三处一起改。
+- **版本一致性：** 三个工作区中，同一个依赖、`overrides` 中同一个选择器与 `devEngines` 的版本必须相同；vite-plus 依赖的 `tsrs`、`vite` 等包，版本还要与已安装的 vite-plus 声明的相同。`pnpm check` 会检查这两项。升级时三处一起改。
 - **依赖更新：** Renovate 开拉取请求升级依赖，同一个依赖在三个工作区的升级放在同一个拉取请求中。vite-plus 的升级要在同一分支上补改 `catalog.vite` 与 `catalog.tsrs`，见模板 README 的「升级」一节。
 - **端到端测试：** 打包后在系统临时目录中分别经 `npm exec` 与 `pnpm dlx` 生成项目，确认文件与模板一致，再在其中安装依赖、运行项目自己的命令。其余用例覆盖参数、目录状态与写入失败后的回滚。
 - **手动验证：** 逐项回答的提问流程与 Node.js 版本检查没有自动化测试。改动后运行 `pnpm build`，再在临时目录中运行 `node <本仓库>/packages/create/dist/create.mjs`；旧版 Node.js 用 `pnx node@24 packages/create/dist/create.mjs` 检查。
