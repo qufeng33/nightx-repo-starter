@@ -1,0 +1,2 @@
+# 统一用 LF 换行，在 Windows 上检出与提交也不会变成 CRLF。
+* text=auto eol=lf
