@@ -37,11 +37,28 @@ jobs:
       # pnpm/setup 只安装 node，端到端测试中的 npm exec 用的是运行器镜像自带的 npm。
       - run: pnpm test
 
+  # 检查工作流的安全问题，比如权限过宽、把拉取请求标题这类外部输入直接拼进脚本。
+  zizmor:
+    name: 工作流安全检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 发现问题时任务失败，问题以注解显示在拉取请求上。结果不上传到代码扫描，所以不需要 security-events 写权限。
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: 1.33.1
+          advanced-security: false
+          annotations: true
+
   # 规则集只把这个任务设为必需检查，增删、改名上面的任务都不用改仓库设置；新增的任务要加进 needs。
   # 依赖的任务失败时，默认会跳过本任务，而被跳过的必需检查算作通过，所以用 always() 照常运行，并在结果不是 success 时失败。
   passed:
     name: CI 通过
-    needs: [test]
+    needs: [test, zizmor]
     if: always()
     runs-on: ubuntu-slim
     timeout-minutes: 5
