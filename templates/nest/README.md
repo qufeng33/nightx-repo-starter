@@ -1,6 +1,6 @@
 # NestJS 项目
 
-由 `@nightx/create` 的 nest 模板生成：单包项目，工具链统一使用 Vite+。目前包含工具链配置，还没有 NestJS 应用代码。
+由 `@nightx/create` 的 nest 模板生成：单包项目，工具链统一使用 Vite+。
 
 ## 环境要求
 

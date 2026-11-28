@@ -1,6 +1,6 @@
 # Monorepo 项目
 
-由 `@nightx/create` 的 monorepo 模板生成：pnpm 工作区加 Turborepo，工具链统一使用 Vite+。目前包含仓库骨架与工具链配置，`apps/` 下还没有应用。
+由 `@nightx/create` 的 monorepo 模板生成：pnpm 工作区加 Turborepo，工具链统一使用 Vite+。
 
 ## 环境要求
 
