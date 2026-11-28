@@ -18,8 +18,8 @@ const MIN_NODE_MAJOR = 26;
 const MIN_PNPM_MAJOR = 12;
 
 const TEMPLATES = [
-  { name: "monorepo", hint: "pnpm 工作区 + Turborepo，目前只有工具链骨架" },
-  { name: "nest", hint: "单包 NestJS 项目，目前只有工具链骨架" },
+  { name: "monorepo", hint: "pnpm 工作区 + Turborepo" },
+  { name: "nest", hint: "单包 NestJS 项目" },
 ] as const;
 type TemplateName = (typeof TEMPLATES)[number]["name"];
 const TEMPLATE_NAMES = TEMPLATES.map((template) => template.name);
