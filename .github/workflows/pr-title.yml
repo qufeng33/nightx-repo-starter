@@ -18,12 +18,22 @@ jobs:
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
-      # 规则与 CONTRIBUTING.md 的「标题」一节一致，两处一起改。标题经环境变量传入，不拼进脚本。
+      # 检查 CONTRIBUTING.md「标题」一节中能机械判断的规则：格式、类型与范围，描述至少含一个汉字，末尾不带编号。
+      # 两处一起改。标题经环境变量传入，不拼进脚本。grep 要在 UTF-8 区域设置下才能按字符匹配汉字。
       - env:
           TITLE: ${{ github.event.pull_request.title }}
+          LC_ALL: C.UTF-8
         run: |
           pattern='^(revert: )?(feat|fix|refactor|perf|deps|docs|chore)(\((create|monorepo|nest)\))?!?: [^[:space:]]'
           if [[ ! $TITLE =~ $pattern ]]; then
             echo "::error::拉取请求标题「$TITLE」不符合规范，应为「<类型>(<范围>): <描述>」，见 CONTRIBUTING.md 的「标题」一节。"
+            exit 1
+          fi
+          if ! grep -qP '\p{Han}' <<<"$TITLE"; then
+            echo "::error::拉取请求标题「$TITLE」的描述要用中文，见 CONTRIBUTING.md 的「标题」一节。"
+            exit 1
+          fi
+          if [[ $TITLE =~ \(#[0-9]+\)$ ]]; then
+            echo "::error::拉取请求标题「$TITLE」末尾不要带编号，合并时 GitHub 会加上本拉取请求的编号。"
             exit 1
           fi

@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 
-# 同一个拉取请求有新提交时取消旧的运行；main 上的每个提交都跑完。
+# 同一个拉取请求有新提交时取消旧的运行。main 上正在进行的运行不取消；排队等待的运行只保留最新的一个。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
