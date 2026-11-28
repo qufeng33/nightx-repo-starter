@@ -12,6 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 规则集按 name 把这个任务设为必需检查，改 name 时同步改规则集，否则拉取请求会一直等待这个检查。
   title:
     name: 拉取请求标题
     runs-on: ubuntu-slim
