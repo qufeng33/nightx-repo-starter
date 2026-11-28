@@ -73,16 +73,23 @@ function expectFailure(result: RunResult, reason: string): void {
   expect(result.output).not.toMatch(/^\s+at /m);
 }
 
-function lines(output: string): string[] {
-  return output.split("\n").filter(Boolean).sort();
+/** git ls-files 列出的文件。逐行输出时，git 给非 ASCII 的文件名加引号并转义，所以用 -z 按 NUL 分隔。 */
+function gitFiles(cwd: string, options: string[]): string[] {
+  return execFileSync("git", ["ls-files", "-z", ...options], {
+    cwd,
+    encoding: "utf8",
+    env: baseEnv,
+  })
+    .split("\0")
+    .filter(Boolean)
+    .sort();
 }
 
 /** 模板在仓库中的文件，与构建时复制进 dist 的范围相同：git 已跟踪的文件，加上未被忽略的新文件。 */
 function templateFiles(templateDir: string): string[] {
-  const listed = run("git", ["ls-files", "--cached", "--others", "--exclude-standard"], {
-    cwd: templateDir,
-  });
-  return lines(listed.output).filter((file) => fs.existsSync(path.join(templateDir, file)));
+  return gitFiles(templateDir, ["--cached", "--others", "--exclude-standard"]).filter((file) =>
+    fs.existsSync(path.join(templateDir, file)),
+  );
 }
 
 /** 目录中除 .git 以外的所有文件。 */
@@ -172,10 +179,7 @@ describe.each([
     // 安装与项目命令不改动模板文件；新产生的依赖和构建产物都被改回原名的 .gitignore 排除。
     expectSameAsTemplate(projectDir, template, "my-app");
     expect(run("git", ["init"], { cwd: projectDir }).status).toBe(0);
-    const untracked = run("git", ["ls-files", "--others", "--exclude-standard"], {
-      cwd: projectDir,
-    });
-    expect(lines(untracked.output)).toEqual(files);
+    expect(gitFiles(projectDir, ["--others", "--exclude-standard"])).toEqual(files);
   });
 });
 

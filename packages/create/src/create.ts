@@ -72,8 +72,9 @@ type Target =
   // 不能在这里生成项目，problem 说明原因。
   | { kind: "invalid"; problem: string };
 
-// clack 的提问不会因标准输入结束而返回，进程会带着未完成的顶层 await 以退出码 13 退出。
-// 交互时输入一结束就触发这个信号，未完成的提问按取消处理。
+// clack 的提问只在提交或取消时返回。标准输入结束，或在终端中按 Ctrl+D 关闭了 clack 内部的 readline 时，提问不会返回，
+// 进程会带着未完成的顶层 await 以退出码 13 退出。交互时输入一结束就触发这个信号，Ctrl+D 另外注册为取消键，
+// 两种情况下未完成的提问都按取消处理。
 const inputEnded = new AbortController();
 
 interface CliArgs {
@@ -125,6 +126,7 @@ async function main(): Promise<number> {
   const interactive = args.interactive ?? (process.stdin.isTTY && process.stdout.isTTY);
   if (interactive) {
     process.stdin.once("end", () => inputEnded.abort());
+    p.updateSettings({ aliases: { "\x04": "cancel" } });
   }
   p.intro(`@nightx/create ${version}`);
   if (interactive && detectAgent().name !== undefined) {
