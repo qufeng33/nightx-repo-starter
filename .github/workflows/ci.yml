@@ -36,3 +36,22 @@ jobs:
       - run: pnpm check
       # pnpm/setup 只安装 node，端到端测试中的 npm exec 用的是运行器镜像自带的 npm。
       - run: pnpm test
+
+  # 规则集只把这个任务设为必需检查，增删、改名上面的任务都不用改仓库设置；新增的任务要加进 needs。
+  # 依赖的任务失败时，默认会跳过本任务，而被跳过的必需检查算作通过，所以用 always() 照常运行，并在结果不是 success 时失败。
+  passed:
+    name: CI 通过
+    needs: [test]
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "::error::有依赖的任务没有成功：$RESULTS"
+              exit 1
+            fi
+          done

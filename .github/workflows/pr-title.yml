@@ -1,0 +1,28 @@
+name: 拉取请求标题
+
+# 压缩合并时，拉取请求标题就是 main 上的提交标题。改标题只重跑这一项，所以不放进 CI 工作流。
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: 拉取请求标题
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      # 规则与 CONTRIBUTING.md 的「标题」一节一致，两处一起改。标题经环境变量传入，不拼进脚本。
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(revert: )?(feat|fix|refactor|perf|deps|docs|chore)(\((create|monorepo|nest)\))?!?: [^[:space:]]'
+          if [[ ! $TITLE =~ $pattern ]]; then
+            echo "::error::拉取请求标题「$TITLE」不符合规范，应为「<类型>(<范围>): <描述>」，见 CONTRIBUTING.md 的「标题」一节。"
+            exit 1
+          fi
