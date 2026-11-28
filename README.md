@@ -53,4 +53,4 @@ nightx <qufeng33@hotmail.com>
 
 ## 许可证
 
-MIT，见 [`packages/create/LICENSE`](packages/create/LICENSE)。
+生成器以 MIT 许可证发布，见 [`LICENSE`](LICENSE)。模板文件及由它们生成的文件以 CC0 1.0 发布，生成的项目不必保留生成器的版权声明，见 [`packages/create/LICENSE`](packages/create/LICENSE)。

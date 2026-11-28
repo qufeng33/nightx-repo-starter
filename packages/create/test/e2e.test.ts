@@ -375,7 +375,12 @@ describe("写入失败时删除本次写入的文件", () => {
   });
 });
 
-test("压缩包附带被打包依赖的许可证", () => {
+test("压缩包附带生成器与被打包依赖的许可证", () => {
+  // 包目录的 LICENSE 另外写明模板文件以 CC0 1.0 发布。包目录没有许可证文件时，
+  // pnpm 打包时改放工作区根目录只含 MIT 的 LICENSE。
+  expect(fs.readFileSync(path.join(workDir, "package", "LICENSE"), "utf8")).toBe(
+    fs.readFileSync(path.join(packageDir, "LICENSE"), "utf8"),
+  );
   const licenses = fs.readFileSync(
     path.join(workDir, "package", "dist", "THIRD-PARTY-LICENSES.md"),
     "utf8",
