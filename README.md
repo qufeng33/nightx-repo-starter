@@ -48,6 +48,7 @@ npm create @nightx@latest my-app -- --template nest             # npm create 要
 ```
 package.json            根工作区：devEngines 与转到成员执行的脚本
 pnpm-workspace.yaml     工作区成员、catalog 与 overrides
+CONTRIBUTING.md         分支、拉取请求与提交信息的规范
 .github/workflows/      CI
 packages/create/        生成器 @nightx/create
   src/                  命令入口
@@ -63,6 +64,8 @@ templates/
 根 `package.json` 只声明 `devEngines`，不声明依赖；生成器的依赖装在 `packages/create/node_modules`，不在模板查找依赖的上级目录中。给根目录加依赖会破坏这一点：模板漏写的依赖会被根目录的同名包补上，只在生成的项目中才失败。
 
 ## 开发
+
+改动经拉取请求压缩合并进 main，流程与提交信息的规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ### 模板
 
@@ -91,7 +94,7 @@ pnpm test    # 端到端测试
 pnpm build   # 构建 packages/create/dist/create.mjs，并把模板复制到 dist/templates
 ```
 
-- **CI：** 推送到 main 和拉取请求时，在 Ubuntu 与 macOS 上于仓库根目录运行 `pnpm check` 与 `pnpm test`。模板目录本身不单独检查，模板的 `pnpm check` 等命令由端到端测试在生成的项目中运行。
+- **CI：** 推送到 main 和拉取请求时，在 Ubuntu 与 macOS 上于仓库根目录运行 `pnpm check` 与 `pnpm test`，「CI 通过」任务汇总它们的结果。模板目录本身不单独检查，模板的 `pnpm check` 等命令由端到端测试在生成的项目中运行。拉取请求另有「拉取请求标题」工作流检查标题格式。两者都是合并进 main 的必需检查，见 CONTRIBUTING.md。
 - **版本一致性：** 仓库根目录与两套模板是三个独立的工作区。同一个依赖在它们的任何 `package.json` 依赖字段中出现时，实际版本必须相同；`pnpm-workspace.yaml` 的 `overrides` 中，同一个选择器的实际版本也必须相同。`catalog:` 按所在工作区的 catalog 解析成实际版本后比较。三个工作区根目录的 `devEngines` 也必须相同。升级依赖、Node.js 或 pnpm 时，三处一起改，然后运行 `pnpm check`。
 - **端到端测试：** 先运行 `pnpm pack`，再在系统临时目录中用压缩包生成项目。monorepo 经 `npm exec` 生成，nest 经 `pnpm dlx` 生成，分别对应 `npm create` 与 `pnpm create` 的实际入口；与这两个命令一样不给命令名，由包管理器按 `bin` 字段找到命令。两者的缓存都放在测试目录中。生成后检查文件与模板逐一相同（`package.json` 只有 `name` 不同）、没有 `.git`，再运行 `pnpm install --frozen-lockfile` 与项目自己的命令，并临时放入一个有类型错误的文件，确认 `pnpm check` 报告它；最后用 git 确认新产生的文件都被 `.gitignore` 排除。其余用例直接运行解包后的入口，覆盖生成到已有目录（包括指向目录的符号链接）、包名转换，参数、pnpm 或目标目录不满足要求时的退出码、标准错误中的原因与文件状态，提问时输入结束的取消，以及写入失败后的回滚（用改坏了模板的包副本触发）。另检查压缩包附带被打包依赖的许可证。
 - **手动验证：** 构建产物自带模板，`pnpm build` 后在临时目录中运行 `node <本仓库>/packages/create/dist/create.mjs` 即可，不必打包。提问界面只测试了输入结束时的取消，逐项回答的流程没有自动化测试，改动提问流程后在终端中手动运行一遍。Node.js 版本检查也没有自动化测试，可以用 `pnx node@24 packages/create/dist/create.mjs` 确认它在旧版本上报错退出。
