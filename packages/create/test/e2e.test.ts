@@ -1,12 +1,14 @@
 // 端到端测试：打包生成器，在系统临时目录中经 npm create 与 pnpm create 的实际入口（npm exec、pnpm dlx）运行压缩包，
 // 与这两个命令一样不给命令名，由包管理器按包的 bin 字段找到命令。验证生成的文件与模板一致，再安装依赖并运行项目自己的
-// 命令。其余用例直接用 node 运行解包后的入口，验证参数、环境与目标目录各种情况下的退出码、输出和目录的最终状态。
-import { execFileSync, spawnSync } from "node:child_process";
+// 命令；nest 项目还要启动构建产物、发送请求。其余用例直接用 node 运行解包后的入口，验证参数、环境与目标目录各种情况下的
+// 退出码、输出和目录的最终状态。
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
-import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vite-plus/test";
 
 const packageDir = path.resolve(import.meta.dirname, "..");
 const repoRoot = path.resolve(packageDir, "../..");
@@ -116,6 +118,85 @@ function expectSameAsTemplate(projectDir: string, template: string, packageName:
   }
 }
 
+/**
+ * 按 package.json 中 start 脚本的参数直接用 node 运行构建产物。经 pnpm 运行时，SIGTERM 发给的是 pnpm，
+ * 应用能否收到信号、以什么退出码结束都由 pnpm 决定。
+ */
+function startArgs(projectDir: string): string[] {
+  const { scripts } = JSON.parse(
+    fs.readFileSync(path.join(projectDir, "package.json"), "utf8"),
+  ) as {
+    scripts: { start: string };
+  };
+  const [command, ...args] = scripts.start.split(" ");
+  expect(command).toBe("node");
+  return args;
+}
+
+/** nest 项目构建之后：配置无效时启动失败；正常启动后响应探针请求、记录请求日志，收到 SIGTERM 后退出。 */
+async function verifyNestApp(projectDir: string): Promise<void> {
+  const args = startArgs(projectDir);
+
+  const invalid = run(process.execPath, args, { cwd: projectDir, env: { PORT: "abc" } });
+  expect(invalid.status, invalid.output).toBe(1);
+  expect(invalid.stderr, invalid.output).toContain("PORT");
+
+  // PORT=0 由系统分配端口，实际端口取自启动日志。
+  const app = spawn(process.execPath, args, { cwd: projectDir, env: { ...baseEnv, PORT: "0" } });
+  onTestFinished(() => {
+    app.kill("SIGKILL");
+  });
+  let stdout = "";
+  let stderr = "";
+  app.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+  app.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+  const exited = new Promise<NodeJS.Signals | null>((resolve) => {
+    app.once("exit", (_code, signal) => resolve(signal));
+  });
+  // 日志是 pino 输出的 JSON，一行一条。
+  const logs = () =>
+    stdout
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+  const port = await vi.waitFor(
+    () => {
+      const started = logs().find((log) => String(log.msg).startsWith("已启动："));
+      if (started === undefined) throw new Error(`应用没有启动：\n${stdout}${stderr}`);
+      return new URL(String(started.msg).slice("已启动：".length)).port;
+    },
+    { timeout: 30_000, interval: 100 },
+  );
+
+  const livez = await fetch(`http://127.0.0.1:${port}/livez`);
+  expect(livez.status).toBe(200);
+  expect(livez.headers.get("x-trace-id")).toMatch(/^[0-9a-f]{32}$/);
+  await livez.body?.cancel();
+
+  // 成功的探针请求不记录，用一个 404 请求检查请求日志。日志在响应结束后写出。
+  const missing = await fetch(`http://127.0.0.1:${port}/missing`);
+  expect(missing.status).toBe(404);
+  await missing.body?.cancel();
+  const traceId = missing.headers.get("x-trace-id");
+  await vi.waitFor(() => {
+    expect(logs().find((log) => log.traceId === traceId)).toMatchObject({
+      req: { url: "/missing" },
+      res: { statusCode: 404 },
+    });
+  });
+
+  // 应用执行完关闭钩子后，以同一个信号结束进程。
+  app.kill("SIGTERM");
+  const signal = await Promise.race([
+    exited,
+    delay(10_000, undefined, { ref: false }).then(() => {
+      throw new Error(`收到 SIGTERM 后 10 秒仍未退出：\n${stdout}${stderr}`);
+    }),
+  ]);
+  expect(signal, `${stdout}${stderr}`).toBe("SIGTERM");
+}
+
 beforeAll(() => {
   workDir = fs.mkdtempSync(path.join(os.tmpdir(), "nightx-create-e2e-"));
   execFileSync("pnpm", ["pack", "--pack-destination", workDir], { cwd: packageDir, stdio: "pipe" });
@@ -134,9 +215,14 @@ afterAll(() => {
 
 describe.each([
   { entry: "npm exec", template: "monorepo", commands: ["build", "check", "test"] },
-  { entry: "pnpm dlx", template: "nest", commands: ["check"] },
-])("经 $entry 生成 $template 项目", ({ entry, template, commands }) => {
-  test("文件与模板一致，安装依赖后项目命令通过", () => {
+  {
+    entry: "pnpm dlx",
+    template: "nest",
+    commands: ["check", "test", "build"],
+    verify: verifyNestApp,
+  },
+])("经 $entry 生成 $template 项目", ({ entry, template, commands, verify }) => {
+  test("文件与模板一致，安装依赖后项目命令通过", async () => {
     const cwd = fs.mkdtempSync(path.join(workDir, `${template}-`));
     const args = ["my-app", "--template", template];
     // 两个入口的缓存都放进测试目录，不在用户的 npm、pnpm 缓存中留下条目。npm exec 把路径当作命令，压缩包要写成 file: 包名。
@@ -167,8 +253,9 @@ describe.each([
       const result = run("pnpm", [command], { cwd: projectDir, timeout: 300_000 });
       expect(result.status, `pnpm ${command}\n${result.output}`).toBe(0);
     }
+    await verify?.(projectDir);
 
-    // 模板没有源代码，关掉类型检查时上面的 check 照样通过。临时放入有类型错误的文件，确认 check 会报告它。
+    // 关掉类型检查时，没有类型错误的项目照样通过上面的 check。临时放入有类型错误的文件，确认 check 会报告它。
     const typeError = path.join(projectDir, "type-error.ts");
     fs.writeFileSync(typeError, "export const value: string = 42;\n");
     const check = run("pnpm", ["check"], { cwd: projectDir, timeout: 300_000 });
