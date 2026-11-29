@@ -1,12 +1,13 @@
 // 端到端测试：打包生成器，在系统临时目录中经 npm create 与 pnpm create 的实际入口（npm exec、pnpm dlx）运行压缩包，
 // 与这两个命令一样不给命令名，由包管理器按包的 bin 字段找到命令。验证生成的文件与模板一致，再安装依赖并运行项目自己的
-// 命令。其余用例直接用 node 运行解包后的入口，验证参数、环境与目标目录各种情况下的退出码、输出和目录的最终状态。
-import { execFileSync, spawnSync } from "node:child_process";
+// 命令；nest 项目还要启动构建产物、发送请求。其余用例直接用 node 运行解包后的入口，验证参数、环境与目标目录各种情况下的
+// 退出码、输出和目录的最终状态。
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vite-plus/test";
 
 const packageDir = path.resolve(import.meta.dirname, "..");
 const repoRoot = path.resolve(packageDir, "../..");
@@ -27,6 +28,7 @@ const baseEnv: NodeJS.ProcessEnv = {
 
 interface RunResult {
   status: number | null;
+  stdout: string;
   stderr: string;
   /** 标准输出与标准错误合在一起，用于断言和失败时显示。 */
   output: string;
@@ -34,6 +36,7 @@ interface RunResult {
 
 interface RunOptions {
   cwd: string;
+  /** 子进程的全部环境变量，默认为 `baseEnv`。 */
   env?: NodeJS.ProcessEnv;
   /** spawnSync 阻塞期间测试框架的超时无法触发，由它终止卡住的子进程。 */
   timeout?: number;
@@ -42,25 +45,21 @@ interface RunOptions {
 function run(
   command: string,
   args: string[],
-  { cwd, env, timeout = 60_000 }: RunOptions,
+  { cwd, env = baseEnv, timeout = 60_000 }: RunOptions,
 ): RunResult {
-  const result = spawnSync(command, args, {
-    cwd,
-    encoding: "utf8",
-    env: { ...baseEnv, ...env },
-    timeout,
-  });
+  const result = spawnSync(command, args, { cwd, encoding: "utf8", env, timeout });
   const error = result.error ? `\n${result.error.message}` : "";
   return {
     status: result.status,
+    stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
     output: `${result.stdout ?? ""}${result.stderr ?? ""}${error}`.trim(),
   };
 }
 
-/** 用 node 直接运行解包后的入口，不经包管理器安装，可以控制 PATH。 */
+/** 用 node 直接运行解包后的入口，不经包管理器安装，可以控制 PATH。`env` 覆盖 `baseEnv` 中的同名变量。 */
 function create(args: string[], cwd: string, env?: NodeJS.ProcessEnv): RunResult {
-  return run(process.execPath, [bin, ...args], { cwd, env });
+  return run(process.execPath, [bin, ...args], { cwd, env: { ...baseEnv, ...env } });
 }
 
 /**
@@ -116,6 +115,167 @@ function expectSameAsTemplate(projectDir: string, template: string, packageName:
   }
 }
 
+/**
+ * 按 package.json 中 start 脚本的参数直接用 node 运行构建产物。经 pnpm 运行时，SIGTERM 发给的是 pnpm，
+ * 应用能否收到信号、以什么退出码结束都由 pnpm 决定。
+ */
+function startArgs(projectDir: string): string[] {
+  const { scripts } = JSON.parse(
+    fs.readFileSync(path.join(projectDir, "package.json"), "utf8"),
+  ) as {
+    scripts: { start: string };
+  };
+  const [command, ...args] = scripts.start.split(" ");
+  expect(command).toBe("node");
+  return args;
+}
+
+/** 应用的输出逐行解析成 JSON；有一行不是 JSON 就失败，失败信息带上整段输出。 */
+function jsonLines(output: string): Record<string, unknown>[] {
+  return output
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      try {
+        return JSON.parse(line) as Record<string, unknown>;
+      } catch {
+        throw new Error(`输出中有一行不是 JSON：${line}\n${output}`);
+      }
+    });
+}
+
+/**
+ * nest 项目构建之后：配置无效时启动失败，报错用 zod 的中文消息；从启动到失败，日志都是 JSON。
+ * 正常启动后，探针与 /api 下的请求按约定响应、记录请求日志；同一端口上再启动的实例记下 fatal 日志后以退出码 1 结束；
+ * 收到 SIGTERM 后先等待，期间照常处理请求，再以同一个信号退出，标准输出全程是 JSON。
+ * 应用进程只带用例给出的环境变量，调用方的 `NODE_OPTIONS` 等变量影响不到它。
+ */
+async function verifyNestApp(projectDir: string): Promise<void> {
+  const args = startArgs(projectDir);
+
+  // 日志级别写在代码中，NEST_LOG_LEVEL 不起作用：设成 fatal 时配置错误照样输出。
+  const invalid = run(process.execPath, args, {
+    cwd: projectDir,
+    env: { PORT: "abc", NEST_LOG_LEVEL: "fatal" },
+  });
+  expect(invalid.status, invalid.output).toBe(1);
+  // 这时 pino 尚未接管日志，日志由启动日志器输出：普通日志写到标准输出，错误写到标准错误，都是 JSON。
+  // 标准错误中另有 Node.js 找不到 .env 时的一行提示，不是应用的日志。
+  expect(jsonLines(invalid.stdout), invalid.output).not.toHaveLength(0);
+  const errors = jsonLines(invalid.stderr.replace(".env not found. Continuing without it.\n", ""));
+  expect(errors, invalid.output).toContainEqual(
+    expect.objectContaining({
+      level: "error",
+      message: expect.stringContaining("PORT: 无效字符串"),
+    }),
+  );
+
+  // PORT=0 由系统分配端口，实际端口取自启动日志。
+  const app = spawn(process.execPath, args, { cwd: projectDir, env: { PORT: "0" } });
+  let exit: { code: number | null; signal: NodeJS.Signals | null } | Error | undefined;
+  const closed = new Promise<void>((resolve) => {
+    app.once("error", (error) => {
+      exit = error;
+      resolve();
+    });
+    app.once("close", (code, signal) => {
+      exit ??= { code, signal };
+      resolve();
+    });
+  });
+  onTestFinished(async () => {
+    if (exit === undefined) app.kill("SIGKILL");
+    await closed;
+  });
+  let stdout = "";
+  let stderr = "";
+  app.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+  app.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+  // 最后一段可能还没写完，不解析。
+  const logs = () => jsonLines(stdout.slice(0, stdout.lastIndexOf("\n") + 1));
+
+  /** 每 100 毫秒调用一次 `find`，直到它返回值；应用先退出或超时则失败，失败信息带上 `missing` 与应用的输出。 */
+  const until = async <T>(
+    missing: string,
+    find: () => T | undefined | Promise<T | undefined>,
+    timeout = 30_000,
+  ) => {
+    try {
+      return await vi.waitUntil(
+        async () => {
+          const found = await find();
+          if (!found && exit !== undefined) {
+            const status =
+              exit instanceof Error ? exit.message : `code ${exit.code}，signal ${exit.signal}`;
+            throw new Error(`应用已退出（${status}）`);
+          }
+          return found;
+        },
+        { interval: 100, timeout },
+      );
+    } catch (error) {
+      throw new Error(
+        `${missing}（最多等 ${timeout / 1000} 秒）：${(error as Error).message}\n${stdout}${stderr}`,
+        { cause: error },
+      );
+    }
+  };
+
+  const port = await until("没有等到启动日志", () => {
+    const started = logs().find((log) => String(log.message).startsWith("已启动："));
+    return started && new URL(String(started.message).slice("已启动：".length)).port;
+  });
+  const get = (url: string) =>
+    fetch(`http://127.0.0.1:${port}${url}`, { signal: AbortSignal.timeout(5000) });
+
+  const livez = await get("/livez");
+  expect(livez.status).toBe(200);
+  await livez.body?.cancel();
+
+  // 探针不记请求日志，用 /api 下不存在的路径检查追踪 id 与请求日志。日志在响应结束后写出。
+  const missing = await get("/api/missing");
+  expect(missing.status).toBe(404);
+  await missing.body?.cancel();
+  const traceId = missing.headers.get("x-trace-id");
+  expect(traceId).toMatch(/^[0-9a-f]{32}$/);
+  const logged = await until("没有等到请求日志", () =>
+    logs().find((log) => log.traceId === traceId),
+  );
+  expect(logged).toMatchObject({ req: { url: "/api/missing" }, res: { statusCode: 404 } });
+
+  // 再启动一个实例监听同一端口：listen() 失败使顶层的 await bootstrap() 拒绝，以 unhandledRejection 上报，
+  // 进程退出前记一条 fatal 日志。监听改成会接管错误的 uncaughtException 时，进程不再以 1 退出。
+  const occupied = run(process.execPath, args, { cwd: projectDir, env: { PORT: port } });
+  expect(occupied.status, occupied.output).toBe(1);
+  const fatal = jsonLines(occupied.stdout).find((log) => log.level === "fatal");
+  expect(fatal, occupied.output).toMatchObject({
+    context: "Process",
+    params: { origin: "unhandledRejection" },
+    error: { code: "EADDRINUSE" },
+  });
+  // error 的字段同 Nest 的 ConsoleLogger；pino 的错误序列化器再处理一遍时会多出 type。
+  expect(fatal?.error, occupied.output).not.toHaveProperty("type");
+
+  // 关闭前的等待期间，就绪探针返回 503，其他请求照常处理。没有注册关闭钩子时进程收到信号立即退出，等不到 503。
+  app.kill("SIGTERM");
+  const readyz = await until("就绪探针没有返回 503", async () => {
+    const response = await get("/readyz").catch(() => undefined);
+    if (response?.status === 503) return response;
+    await response?.body?.cancel();
+    return undefined;
+  });
+  expect(await readyz.json()).toMatchObject({ status: "shutting_down" });
+  const during = await get("/api/missing");
+  expect(during.status).toBe(404);
+  expect(during.headers.get("x-trace-id")).toMatch(/^[0-9a-f]{32}$/);
+  await during.body?.cancel();
+
+  // 等待结束后关闭 HTTP 服务、执行其余的关闭钩子，进程以同一个信号结束。
+  expect(await until("没有退出", () => exit, 15_000)).toEqual({ code: null, signal: "SIGTERM" });
+  // 进程结束后标准输出已经完整，包括关闭期间的日志，每行都是 JSON。
+  expect(() => jsonLines(stdout)).not.toThrow();
+}
+
 beforeAll(() => {
   workDir = fs.mkdtempSync(path.join(os.tmpdir(), "nightx-create-e2e-"));
   execFileSync("pnpm", ["pack", "--pack-destination", workDir], { cwd: packageDir, stdio: "pipe" });
@@ -134,9 +294,14 @@ afterAll(() => {
 
 describe.each([
   { entry: "npm exec", template: "monorepo", commands: ["build", "check", "test"] },
-  { entry: "pnpm dlx", template: "nest", commands: ["check"] },
-])("经 $entry 生成 $template 项目", ({ entry, template, commands }) => {
-  test("文件与模板一致，安装依赖后项目命令通过", () => {
+  {
+    entry: "pnpm dlx",
+    template: "nest",
+    commands: ["check", "test", "build"],
+    verify: verifyNestApp,
+  },
+])("经 $entry 生成 $template 项目", ({ entry, template, commands, verify }) => {
+  test("文件与模板一致，安装依赖后项目命令通过", async () => {
     const cwd = fs.mkdtempSync(path.join(workDir, `${template}-`));
     const args = ["my-app", "--template", template];
     // 两个入口的缓存都放进测试目录，不在用户的 npm、pnpm 缓存中留下条目。npm exec 把路径当作命令，压缩包要写成 file: 包名。
@@ -167,8 +332,9 @@ describe.each([
       const result = run("pnpm", [command], { cwd: projectDir, timeout: 300_000 });
       expect(result.status, `pnpm ${command}\n${result.output}`).toBe(0);
     }
+    await verify?.(projectDir);
 
-    // 模板没有源代码，关掉类型检查时上面的 check 照样通过。临时放入有类型错误的文件，确认 check 会报告它。
+    // 关掉类型检查时，没有类型错误的项目照样通过上面的 check。临时放入有类型错误的文件，确认 check 会报告它。
     const typeError = path.join(projectDir, "type-error.ts");
     fs.writeFileSync(typeError, "export const value: string = 42;\n");
     const check = run("pnpm", ["check"], { cwd: projectDir, timeout: 300_000 });

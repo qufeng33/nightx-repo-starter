@@ -18,7 +18,7 @@
 
 ## 设计与文档
 
-- 先查 create-vue、create-vite、vite、Vite+ 的做法，不自创结构；上游源码克隆到 `.repo-research/`。
+- 先查上游的做法，不自创结构：生成器参考 create-vue、create-vite，工具链参考 vite、Vite+，模板参考 NestJS 官方的 typescript-starter、文档与所用库的文档；上游源码克隆到 `.repo-research/`。写法尽量与上游一致，只在偏离非常有价值时才不同，并在模板 README 写明理由；少写几行代码、少一个依赖不算。
 - 新加的检查，先亲眼看到它对违规的情况报错。
 - 文档、注释与界面用中文；README 只写介绍与用法，不写进度。
 - 决定改变后，同步修改所有提到它的文档。

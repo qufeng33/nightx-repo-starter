@@ -42,6 +42,8 @@ export default defineConfig({
     ],
   },
   test: {
+    // 构建把模板复制到 dist/templates，其中有模板自己的测试文件；Vitest 默认不排除 dist，所以只找 test/ 下的测试。
+    include: ["test/**/*.test.ts"],
     // 端到端测试要打包、生成项目并真实安装依赖，单个用例可能需要几分钟。
     testTimeout: 600_000,
     hookTimeout: 600_000,
