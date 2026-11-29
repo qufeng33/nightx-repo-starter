@@ -4,6 +4,14 @@ import type { DestinationStream } from "pino";
 export class LogCapture implements DestinationStream {
   readonly lines: Record<string, unknown>[] = [];
 
+  /** 请求日志的 `req.url`，按写出的顺序。 */
+  get requestUrls(): string[] {
+    return this.lines.flatMap((line) => {
+      const url = (line.req as { url?: string } | undefined)?.url;
+      return url === undefined ? [] : [url];
+    });
+  }
+
   write(line: string): void {
     this.lines.push(JSON.parse(line) as Record<string, unknown>);
   }

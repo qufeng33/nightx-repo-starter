@@ -9,7 +9,7 @@ import type { ClsStore } from "nestjs-cls";
 export interface AppContext extends ClsStore {
   /** 追踪 id，由 `generateTraceId()` 生成。 */
   traceId: string;
-  /** 客户端地址：经可信代理时取自 `X-Forwarded-For`，见 `AppConfig.trustProxy`。 */
+  /** 客户端地址：`X-Forwarded-For` 中最左边的地址，没有该请求头时为连接的对端地址，见 `nodeAdapterOptions`。 */
   clientIp?: string;
   userAgent?: string;
 }

@@ -45,6 +45,10 @@ export default defineConfig({
     ],
     options: { typeAware: true, typeCheck: true },
   },
+  test: {
+    // 与 main.ts 一样先设置 zod 的中文消息。
+    setupFiles: ["src/core/validation/zod-locale.ts"],
+  },
   pack: {
     entry: ["src/main.ts"],
     sourcemap: true,
