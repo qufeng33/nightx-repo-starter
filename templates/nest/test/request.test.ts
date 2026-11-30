@@ -116,6 +116,16 @@ describe("请求上下文与请求日志", () => {
     );
   });
 
+  // 只有 5xx 与出错的请求记为 error；4xx 是客户端的错误，与 2xx 一样记为 log。
+  test.for([
+    ["/api/fixture", 200],
+    ["/api/missing", 404],
+  ] as const)("%s 返回 %i 时，请求日志记为 log 级别", async ([url, statusCode], { app, logs }) => {
+    const response = await app.inject({ method: "GET", url });
+    const line = logs.lines.find((line) => line.traceId === response.headers["x-trace-id"]);
+    expect(line).toMatchObject({ level: "log", res: { statusCode } });
+  });
+
   // 上下文中间件挂在请求体解析器之前；挂到模块里时，解析失败的请求没有追踪 id。
   // pino-http 由模块注册，在解析器之后执行，解析失败的请求没有请求日志，README 写明了这一点。
   test("请求体的 JSON 无效、返回 400 时仍有 X-Trace-Id，没有请求日志", async ({ app, logs }) => {
