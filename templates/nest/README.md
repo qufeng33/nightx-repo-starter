@@ -183,7 +183,8 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 
 ## 测试
 
-- 单元测试命名为 `*.test.ts`，放在被测源码旁边；请求测试放在 `test/`。`pnpm test` 一次运行两者。
+- 单元测试命名为 `*.test.ts`，放在被测源码旁边；请求测试放在 `test/`，同样命名为 `*.test.ts`。`pnpm test` 一次运行两者。
+- 请求测试就是 Nest 文档所说的端到端测试，不用其中的 `.e2e-spec` 后缀：typescript-starter 用这个后缀把端到端测试分开运行，另有只收集 `*.e2e-spec.ts` 的 `vitest.config.e2e.ts` 与 `test:e2e` 脚本；这里两类测试一起运行，用 `test/` 目录区分。Vitest 默认也不收集 `*.e2e-spec.ts`。
 - 请求测试用 `test/helpers/test-app.ts` 的 `createAppTest()` 创建 `test`，它按选项中的 `environment`（默认为空，不读 `process.env`，与 `main.ts` 同样经 `validateEnv()` 校验）创建应用，`controllers` 中只供测试的控制器一同注册，提供 `app` 与 `logs` 两个夹具。应用与 `main.ts` 走同一套设置，只是不监听端口，用 `app.inject()` 发请求；日志写进 `logs.lines`，每条解析为一个对象，`logs.requestUrls` 列出其中请求日志的 `req.url`：
 
   ```ts
