@@ -1,24 +1,30 @@
-import { Controller, Get } from "@nestjs/common";
+import { Controller, Get, Header } from "@nestjs/common";
 import { describe, expect } from "vite-plus/test";
 import { createAppTest } from "./helpers/test-app.ts";
 
-// 模板没有业务路由，用它检查控制器的路径带上全局前缀。
-@Controller("prefixed")
-class PrefixedController {
+// 模板没有业务路由，测试用这个控制器检查全局前缀、请求日志的字段与出错时的日志。
+@Controller("fixture")
+class FixtureController {
   @Get()
+  @Header("Set-Cookie", "session=secret-session")
   get(): string {
     return "ok";
   }
+
+  @Get("error")
+  fail(): never {
+    throw new Error("测试用的错误");
+  }
 }
 
-const test = createAppTest({ controllers: [PrefixedController] });
+const test = createAppTest({ controllers: [FixtureController] });
 
 const TRACE_ID = /^[0-9a-f]{32}$/;
 
 describe("路由", () => {
   test("控制器的路由在 /api 下", async ({ app }) => {
-    expect((await app.inject({ method: "GET", url: "/api/prefixed" })).statusCode).toBe(200);
-    expect((await app.inject({ method: "GET", url: "/prefixed" })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: "/api/fixture" })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/fixture" })).statusCode).toBe(404);
   });
 
   test("/api 与探针以外的路径没有追踪 id，也不记请求日志", async ({ app, logs }) => {
@@ -61,17 +67,53 @@ describe("请求上下文与请求日志", () => {
     expect(line?.clientIp).toBe("203.0.113.7");
   });
 
-  test("日志中隐藏 Authorization 与 Cookie 请求头", async ({ app, logs }) => {
+  test("请求日志的 req 与 res 只有列出的字段，请求头与响应头中的凭据都不记", async ({
+    app,
+    logs,
+  }) => {
     const response = await app.inject({
       method: "GET",
-      url: "/api/missing",
-      headers: { authorization: "Bearer secret-token", cookie: "session=secret-session" },
+      url: "/api/fixture?page=2",
+      headers: {
+        authorization: "Bearer secret-token",
+        cookie: "session=secret-cookie",
+        "x-api-key": "secret-key",
+        "user-agent": "test-agent",
+      },
     });
-    const line = logs.lines.find((line) => line.traceId === response.headers["x-trace-id"]);
-    expect(line).toMatchObject({
-      req: { headers: { authorization: "[已隐藏]", cookie: "[已隐藏]" } },
+    // 对照：响应确实带着 Set-Cookie。
+    expect(response.headers["set-cookie"]).toBe("session=secret-session");
+    const traceId = response.headers["x-trace-id"];
+    const line = logs.lines.find((line) => line.traceId === traceId);
+
+    expect(line?.req).toEqual({
+      id: traceId,
+      method: "GET",
+      url: "/api/fixture?page=2",
+      headers: { "user-agent": "test-agent" },
     });
-    expect(JSON.stringify(line)).not.toMatch(/secret-token|secret-session/);
+    expect(line?.res).toEqual({ statusCode: 200 });
+    expect(JSON.stringify(line)).not.toContain("secret");
+  });
+
+  test("抛出的错误不是 HttpException 时返回 500，ExceptionsHandler 的日志与请求日志带同一个 traceId", async ({
+    app,
+    logs,
+  }) => {
+    const response = await app.inject({ method: "GET", url: "/api/fixture/error" });
+    expect(response.statusCode).toBe(500);
+    const lines = logs.lines.filter((line) => line.traceId === response.headers["x-trace-id"]);
+
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        level: "error",
+        context: "ExceptionsHandler",
+        error: expect.objectContaining({ message: "测试用的错误" }),
+      }),
+    );
+    expect(lines).toContainEqual(
+      expect.objectContaining({ level: "error", res: { statusCode: 500 } }),
+    );
   });
 
   // 上下文中间件挂在请求体解析器之前；挂到模块里时，解析失败的请求没有追踪 id。

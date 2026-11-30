@@ -448,7 +448,9 @@ function removeAllExceptGit(dir: string): void {
 function printNextSteps({ targetDir, template }: Options): void {
   const relative = path.relative(process.cwd(), targetDir);
   p.log.success(`已在${describeDir(targetDir)}中用 ${template} 模板生成项目`);
-  const steps = relative === "" ? [] : [`cd ${shellQuote(relative)}`];
+  // 以 - 开头的路径会被 cd 当作选项，前面加上 ./。
+  const cdTarget = relative.startsWith("-") ? `./${relative}` : relative;
+  const steps = relative === "" ? [] : [`cd ${shellQuote(cdTarget)}`];
   steps.push("pnpm install");
   if (!isInGitRepo(targetDir)) {
     steps.push("", "# 可选：用 git 管理项目", GIT_COMMAND);

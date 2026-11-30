@@ -1,0 +1,93 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { filterLogLevels, type LogLevel } from "@nestjs/common";
+import type { ConfigService } from "@nestjs/config";
+import { ClsServiceManager } from "nestjs-cls";
+import { nativeLoggerOptions, type Params } from "nestjs-pino";
+import type { DestinationStream, Level, SerializedRequest, SerializedResponse } from "pino";
+import type { Options } from "pino-http";
+import { type EnvironmentVariables, envSchema } from "../config/env.validation.ts";
+import type { AppContext } from "../context/app-context.ts";
+
+/** 每条日志顶层都带当前上下文的 `traceId` 与 `clientIp`；不在上下文中时没有这两个字段。 */
+function contextFields(): Partial<Pick<AppContext, "traceId" | "clientIp">> {
+  const cls = ClsServiceManager.getClsService<AppContext>();
+  return { traceId: cls.get("traceId"), clientIp: cls.get("clientIp") };
+}
+
+/**
+ * pino-http 只处理 /api 下的请求与两个探针。其中只记有上下文的请求，即 `setupApplication()` 为之建立了上下文的
+ * /api 下的请求，探针不记。pino-http 在请求进入时调用它，此时上下文中间件已经执行过。
+ */
+function hasNoContext(): boolean {
+  return !ClsServiceManager.getClsService().isActive();
+}
+
+function requestLogLevel(
+  _request: IncomingMessage,
+  response: ServerResponse,
+  error?: Error,
+): Level {
+  return error || response.statusCode >= 500 ? "error" : "info";
+}
+
+/**
+ * 请求日志的 `req` 与 `res` 只记这里列出的字段。其余请求头与响应头都不记，包括 Authorization、Cookie、
+ * Set-Cookie 与以后新增的凭据头；要多记字段时加在这里。
+ */
+const requestLogSerializers = {
+  // id 是追踪 id。url 带查询字符串，凭据不要放在查询参数里。
+  req: (request: SerializedRequest) => ({
+    id: request.id,
+    method: request.method,
+    url: request.url,
+    headers: { "user-agent": request.headers["user-agent"] },
+  }),
+  res: (response: SerializedResponse) => ({ statusCode: response.statusCode }),
+};
+
+/**
+ * `LOG_LEVEL` 对应的 pino 级别。`LOG_LEVEL` 用 Nest 的级别名，与输出的 `level` 字段相同：`NativeLogger` 把 Nest 的
+ * `verbose`、`log` 写成 pino 的 `trace`、`info`，`nativeLoggerOptions` 输出时再写回 `verbose`、`log`。
+ */
+const PINO_LEVELS = {
+  verbose: "trace",
+  debug: "debug",
+  log: "info",
+  warn: "warn",
+  error: "error",
+} satisfies Record<EnvironmentVariables["LOG_LEVEL"], Level>;
+
+/**
+ * main.ts 的启动日志器输出的级别：`LOG_LEVEL` 及以上，与之后 pino 的级别相同。启动日志器在配置校验之前创建，
+ * 所以直接传入进程环境变量的值；值无效时按默认值，随后的配置校验报出这个错误。
+ * 级别在代码中指定，Nest 的 `NEST_LOG_LEVEL` 环境变量不起作用。
+ */
+export function startupLogLevels(value: string | undefined): LogLevel[] {
+  const schema = envSchema.shape.LOG_LEVEL;
+  // parse(undefined) 得到默认值。
+  const level = schema.safeParse(value).data ?? schema.parse(undefined);
+  return filterLogLevels(`>=${level}`);
+}
+
+/**
+ * nestjs-pino 的参数，`LoggerModule.forRootAsync()` 的 `useFactory`：级别取自配置的 `LOG_LEVEL`。
+ * 测试另传 `destination`，把日志写到收集器而不是标准输出。
+ */
+export function createLoggerParams(
+  config: ConfigService<EnvironmentVariables, true>,
+  destination?: DestinationStream,
+): Params {
+  const options: Options = {
+    // 字段名与格式同 Nest 的 ConsoleLogger 的 JSON 输出，与 main.ts 的启动日志器一致。
+    ...nativeLoggerOptions,
+    level: PINO_LEVELS[config.get("LOG_LEVEL", { infer: true })],
+    // 请求日志的错误保留 pino-http 默认的 err 字段。改名为 error 时，pino-http 给 error 注册错误序列化器，
+    // NativeLogger 已序列化的 error 会再被处理一遍，多出 "type": "Object"。
+    // 不开 quietReqLogger：开启后请求内的日志另带一个与 traceId 相同的 reqId 字段。
+    mixin: contextFields,
+    autoLogging: { ignore: hasNoContext },
+    customLogLevel: requestLogLevel,
+    serializers: requestLogSerializers,
+  };
+  return { pinoHttp: destination ? [options, destination] : options };
+}

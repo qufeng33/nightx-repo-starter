@@ -4,5 +4,5 @@
   "translateTime": "SYS:HH:MM:ss.l",
   "customLevels": "verbose:10,debug:20,log:30,warn:40,error:50,fatal:60",
   "messageFormat": "{if context}[{context}] {end}{message}",
-  "ignore": "pid,context,req.headers,res.headers"
+  "ignore": "pid,context,req.headers"
 }

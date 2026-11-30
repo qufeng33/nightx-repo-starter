@@ -6,7 +6,7 @@ import { type NestNodeApplication, NodeAdapter } from "@nestjs/platform-node";
 import { AppModule } from "./app.module.ts";
 import { nodeAdapterOptions, setupApplication } from "./app.setup.ts";
 import { type EnvironmentVariables, validateEnv } from "./core/config/env.validation.ts";
-import { LOG_LEVELS } from "./core/logging/logger-params.ts";
+import { startupLogLevels } from "./core/logging/logging.config.ts";
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestNodeApplication>(
@@ -16,7 +16,7 @@ async function bootstrap(): Promise<void> {
     {
       // 启动日志器：setupApplication() 换成 pino 之前的日志由它输出，应用创建失败时的错误也是。字段与级别都与
       // 之后的日志相同。不缓存启动日志：缓存时，启动卡住期间一行都不输出。
-      logger: new ConsoleLogger({ json: true, logLevels: LOG_LEVELS }),
+      logger: new ConsoleLogger({ json: true, logLevels: startupLogLevels(process.env.LOG_LEVEL) }),
     },
   );
   setupApplication(app);

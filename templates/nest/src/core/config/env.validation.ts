@@ -7,6 +7,8 @@ import { z } from "zod";
 export const envSchema = z.object({
   // 只接受十进制数字：z.coerce.number() 会把空白转成 0，把 0x50、8e1 转成 80。
   PORT: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().max(65_535)).default(3000),
+  // 输出这一级及以上的日志，取值是 Nest 的级别名。不含 fatal：error 级别的日志（如配置错误）总要输出。
+  LOG_LEVEL: z.enum(["verbose", "debug", "log", "warn", "error"]).default("log"),
 });
 
 /** 校验后的环境变量。读取时注入 `ConfigService<EnvironmentVariables, true>`，`get()` 才按变量名检查类型。 */

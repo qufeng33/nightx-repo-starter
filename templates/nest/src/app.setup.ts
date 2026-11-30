@@ -19,7 +19,7 @@ export const nodeAdapterOptions = {
 /** 在 `init()`（`listen()` 会调用它）之前调用。 */
 export function setupApplication(app: INestApplication): void {
   app.setGlobalPrefix(API_PREFIX, { exclude: [LIVENESS_PATH, READINESS_PATH] });
-  // 只有 /api 下的请求有上下文；探针与其他路径没有追踪 id，也不记请求日志（见 logger-params.ts）。
+  // 只有 /api 下的请求有上下文；探针与其他路径没有追踪 id，也不记请求日志（见 logging.config.ts）。
   // 在 init() 之前 use() 的中间件先于请求体解析器和模块注册的中间件（包括 pino-http）执行，
   // 请求体解析失败的请求也有上下文与追踪 id。
   app.use(`/${API_PREFIX}`, createContextMiddleware());
