@@ -1,12 +1,13 @@
 import type { Type } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { type NestNodeApplication, NodeAdapter } from "@nestjs/platform-node";
 import { Test } from "@nestjs/testing";
 import { PARAMS_PROVIDER_TOKEN } from "nestjs-pino";
 import { test } from "vite-plus/test";
 import { AppModule } from "../../src/app.module.ts";
 import { nodeAdapterOptions, setupApplication } from "../../src/app.setup.ts";
-import { validateEnv } from "../../src/core/config/env.validation.ts";
-import { createLoggerParams } from "../../src/core/logging/logger-params.ts";
+import { type EnvironmentVariables, validateEnv } from "../../src/core/config/env.validation.ts";
+import { createLoggerParams } from "../../src/core/logging/logging.config.ts";
 import { LogCapture } from "./log-capture.ts";
 
 interface AppTestOptions {
@@ -34,9 +35,14 @@ export function createAppTest({ environment = {}, controllers = [] }: AppTestOpt
         skipProcessEnv: true,
         load: [() => validateEnv(environment)],
       });
+      // 与 app.module.ts 用同一个工厂函数，级别同样取自配置，只是日志写进 logs。
       const moduleRef = await Test.createTestingModule({ imports: [rootModule], controllers })
         .overrideProvider(PARAMS_PROVIDER_TOKEN)
-        .useValue(createLoggerParams(logs))
+        .useFactory({
+          factory: (config: ConfigService<EnvironmentVariables, true>) =>
+            createLoggerParams(config, logs),
+          inject: [ConfigService],
+        })
         .compile();
       const app = moduleRef.createNestApplication<NestNodeApplication>(
         new NodeAdapter(nodeAdapterOptions),

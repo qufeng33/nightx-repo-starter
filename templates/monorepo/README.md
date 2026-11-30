@@ -69,7 +69,7 @@ vite.config.ts          全仓共用的格式化、lint 与类型检查配置
 - 各包的 `tsconfig.json` 继承 `@repo/typescript-config/base.json`，并在 `devDependencies` 中写 `"@repo/typescript-config": "workspace:*"`。turbo 依据这条包间依赖，把共享配置计入各包的缓存哈希。
 - `base.json` 只放与运行环境无关的严格选项。`module`、`moduleResolution`、`lib`、`types`、`jsx` 由各包按运行环境设置。
 - `verbatimModuleSyntax` 已开启：只作类型使用的导入必须写成 `import type`。
-- `skipLibCheck` 保持为 `true`，原因见[已知上游问题](#已知上游问题)。
+- `skipLibCheck` 保持为 `true`，与 NestJS 官方的 typescript-starter 相同：不检查依赖自带的声明文件，依赖声明中的类型错误不会挡住本项目的类型检查。
 - 用 `vp pack` 输出类型声明（`.d.mts`）的库，要在 `tsconfig.json` 中开启 `declaration` 与 `isolatedDeclarations`，并为所有导出写明类型。
 - 不使用 TypeScript 7 已移除的选项，如 `baseUrl`、`moduleResolution: node10`。
 
@@ -97,13 +97,6 @@ vite.config.ts          全仓共用的格式化、lint 与类型检查配置
 - **影响：** TypeScript 7.0 的 `typescript` 包根导出只有版本信息，编译器接口只以实验性的 `unstable/*` 子路径提供。Vite+ 内置的 tsdown 0.23.4 生成类型声明时，未开启 `isolatedDeclarations` 就要求安装 `typescript` 包，并提示尚不支持 7.0。
 - **处置：** 不安装 `typescript` 包，类型检查由 tsrs 完成。需要输出类型声明的库开启 `isolatedDeclarations`，由 Oxc 生成声明。
 - **复查：** TypeScript 7.1 正式发布时。
-
-### 关闭 `skipLibCheck` 时 Drizzle 的声明文件报错
-
-- **跟踪：** [drizzle-team/drizzle-orm#6728](https://github.com/drizzle-team/drizzle-orm/issues/6728)（OPEN）。
-- **影响：** `skipLibCheck: false` 时，导入 Drizzle 1.0.0-rc.6 的 `drizzle-orm/pg-core` 即因声明文件缺少类型而无法通过类型检查。
-- **处置：** `@repo/typescript-config/base.json` 开启 `skipLibCheck`，各包不要关闭它。
-- **复查：** issue 关闭，或 Drizzle 发布新版本。
 
 ### 安装时提示 `yuku-core`、`yuku-parser` 已弃用
 

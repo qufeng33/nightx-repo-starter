@@ -153,10 +153,11 @@ function jsonLines(output: string): Record<string, unknown>[] {
 async function verifyNestApp(projectDir: string): Promise<void> {
   const args = startArgs(projectDir);
 
-  // 日志级别写在代码中，NEST_LOG_LEVEL 不起作用：设成 fatal 时配置错误照样输出。
+  // LOG_LEVEL 不能设为 fatal，值无效时启动日志器按默认的 log 输出；NEST_LOG_LEVEL 不起作用。
+  // 两个都设成 fatal 时，启动日志与配置错误照样输出。
   const invalid = run(process.execPath, args, {
     cwd: projectDir,
-    env: { PORT: "abc", NEST_LOG_LEVEL: "fatal" },
+    env: { PORT: "abc", LOG_LEVEL: "fatal", NEST_LOG_LEVEL: "fatal" },
   });
   expect(invalid.status, invalid.output).toBe(1);
   // 这时 pino 尚未接管日志，日志由启动日志器输出：普通日志写到标准输出，错误写到标准错误，都是 JSON。
@@ -166,7 +167,7 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   expect(errors, invalid.output).toContainEqual(
     expect.objectContaining({
       level: "error",
-      message: expect.stringContaining("PORT: 无效字符串"),
+      message: expect.stringMatching(/PORT: 无效字符串.*\nLOG_LEVEL: 无效选项/s),
     }),
   );
 
@@ -278,13 +279,15 @@ async function verifyNestApp(projectDir: string): Promise<void> {
 
 beforeAll(() => {
   workDir = fs.mkdtempSync(path.join(os.tmpdir(), "nightx-create-e2e-"));
-  execFileSync("pnpm", ["pack", "--pack-destination", workDir], { cwd: packageDir, stdio: "pipe" });
+  const packed = run("pnpm", ["pack", "--pack-destination", workDir], { cwd: packageDir });
+  expect(packed.status, packed.output).toBe(0);
   const name = fs.readdirSync(workDir).find((file) => file.endsWith(".tgz"));
   if (name === undefined) {
     throw new Error(`pnpm pack 没有在 ${workDir} 生成压缩包`);
   }
   tarball = path.join(workDir, name);
-  execFileSync("tar", ["-xzf", tarball, "-C", workDir]);
+  const unpacked = run("tar", ["-xzf", tarball, "-C", workDir], { cwd: workDir });
+  expect(unpacked.status, unpacked.output).toBe(0);
   bin = path.join(workDir, "package/dist/create.mjs");
 });
 
@@ -406,11 +409,12 @@ describe("生成到已有目录", () => {
 
   test("目录名不能用作包名时，非交互环境中自动转换包名", () => {
     const cwd = fs.mkdtempSync(path.join(workDir, "package-name-"));
-    const result = create(["My App", "--template", "nest"], cwd);
+    // 以 - 开头的目录名放在 -- 之后，否则会被当作选项。
+    const result = create(["--template", "nest", "--", "-My App"], cwd);
     expect(result.status, result.output).toBe(0);
-    expectSameAsTemplate(path.join(cwd, "My App"), "nest", "my-app");
-    // 下一步里的 cd 命令可以直接复制运行。
-    expect(result.output).toContain("cd 'My App'");
+    expectSameAsTemplate(path.join(cwd, "-My App"), "nest", "my-app");
+    // 下一步里的 cd 命令可以直接复制运行：带空格的路径加引号，以 - 开头的路径加 ./。
+    expect(result.output).toContain("cd './-My App'");
   });
 });
 

@@ -53,13 +53,15 @@ test/                   请求测试
 ```
 
 - `src/core` 供 `src/modules` 使用，不能反过来导入 `src/modules`，lint 报错拦截。
+- 文件名照 Nest 的写法：Nest 的构件写成 `<名称>.<类型>.ts`，如 `health.module.ts`、`health.controller.ts`、`context.middleware.ts`；交给 `forRootAsync()` 的参数工厂写成 `<名称>.config.ts`，如 `logging.config.ts`。`env.validation.ts` 取自 Nest 的配置文档，`app.setup.ts` 与 `app.module.ts` 并列。其他文件只用名称，如 `app-context.ts`、`zod-locale.ts`。`.interface.ts` 只放类型，`app-context.ts` 还有生成追踪 id 的函数，所以不用这个后缀。
 - 项目使用 ESM（`"type": "module"`）。
 
 ## 环境变量
 
-| 变量   | 默认值 | 说明                                                                |
-| ------ | ------ | ------------------------------------------------------------------- |
-| `PORT` | `3000` | 监听的端口，0 到 65535 的十进制整数；0 表示由系统分配。监听所有网卡 |
+| 变量        | 默认值 | 说明                                                                                                                 |
+| ----------- | ------ | -------------------------------------------------------------------------------------------------------------------- |
+| `PORT`      | `3000` | 监听的端口，0 到 65535 的十进制整数；0 表示由系统分配。监听所有网卡                                                  |
+| `LOG_LEVEL` | `log`  | 输出这一级及以上的日志。取值是 Nest 的级别名，由低到高为 `verbose`、`debug`、`log`、`warn`、`error`，见[日志](#日志) |
 
 - 启动时由 `@nestjs/config` 的 `ConfigModule` 读取进程的环境变量，用 `src/core/config/env.validation.ts` 的 `envSchema`（zod）校验。值无效时进程退出，错误信息逐行列出变量名与原因，不含变量的值：
 
@@ -74,7 +76,7 @@ test/                   请求测试
 
 - `pnpm dev` 与 `pnpm start` 读取项目根目录的 `.env`，可由 `.env.example` 复制得到；环境中已设置的变量优先。直接运行 `node dist/main.mjs` 时不读取 `.env`，`ConfigModule` 自己也不读（`ignoreEnvFile`）。`.env` 由 Node.js 解析，规则与 dotenv 有差异：不支持 `KEY: value` 写法，引号内不支持转义的引号。找不到 `.env` 时，Node.js 向标准错误写一行文本 `.env not found. Continuing without it.`，它不是应用的日志。
 - 新加变量时，在 `envSchema` 中加一项。字符串变量写 `.min(1)` 或更严格的规则（如 `z.url()`、`z.enum()`），否则空字符串被当作合法值，`env.validation.test.ts` 会因此失败。自定义的错误消息不要写入变量的值：`validateEnv()` 原样输出消息，值可能是密钥。
-- 读取配置时注入 `ConfigService<EnvironmentVariables, true>`，用 `get("PORT", { infer: true })` 取值，所在模块导入 `ConfigModule`；不直接读 `process.env`。泛型写在注入处：不写时 `get()` 接受任意键、返回 `any`；写成类型别名再注入时，别名只能用 `import type` 导入，启动时报找不到依赖，见[依赖注入](#依赖注入)。
+- 读取配置时注入 `ConfigService<EnvironmentVariables, true>`，用 `get("PORT", { infer: true })` 取值，所在模块导入 `ConfigModule`；不直接读 `process.env`。唯一的例外是 `main.ts` 的启动日志器：它在配置校验之前创建，直接取 `LOG_LEVEL`，见[日志](#日志)。泛型写在注入处：不写时 `get()` 接受任意键、返回 `any`；写成类型别名再注入时，别名只能用 `import type` 导入，启动时报找不到依赖，见[依赖注入](#依赖注入)。
 
 ## 后端约定
 
@@ -119,15 +121,19 @@ test/                   请求测试
 
 - 日志是 JSON，每行一条，字段与 Nest 的 `ConsoleLogger` 的 JSON 格式相同：`level`（Nest 的级别名 `verbose`、`debug`、`log`、`warn`、`error`、`fatal`）、`message`、`context`、`pid`、`timestamp`（毫秒时间戳）；传给日志方法的对象参数合并在 `params` 中，错误在 `error` 中。格式不随 `NODE_ENV` 等环境变量变化。
 - `setupApplication()` 把 Nest 的日志器换成 nestjs-pino 的 `NativeLogger`，此后 Nest 自己的日志、各处 `new Logger()` 的日志与请求日志都由同一个 pino 实例写到标准输出。在这之前，即创建应用、校验配置期间，日志由 `main.ts` 传入的启动日志器（`json: true` 的 `ConsoleLogger`）输出，字段与级别相同；它把 `error`、`fatal` 级别写到标准错误，其余写到标准输出。启动日志不缓存（不用 `bufferLogs`）：缓存时，启动卡住期间没有任何输出。
-- 只输出 `log` 及以上的级别，`debug` 与 `verbose` 的日志不输出。级别写在 `src/core/logging/logger-params.ts`：pino 的 `level` 与启动日志器用的 `LOG_LEVELS`，改时两处一起改。Nest 文档中的 `NEST_LOG_LEVEL` 环境变量不起作用：pino 不读它，启动日志器的级别已在代码中指定。
+- 只输出 `LOG_LEVEL` 及以上的级别，默认 `log`，`debug` 与 `verbose` 的日志不输出；排查问题时可临时调低。`LOG_LEVEL` 不能设为 `fatal`：那样 `error` 级别的日志（包括配置错误）都不输出。
+  - `LOG_LEVEL` 用 Nest 的级别名，与输出的 `level` 字段、日志方法名和启动日志器接受的级别相同，不用 pino 的级别名：用 pino 的名字时，设成 `info` 输出的是 `"level":"log"`。
+  - pino 的级别由 `LoggerModule.forRootAsync()` 注入 `ConfigService` 取得，Nest 的 `verbose`、`log` 对应 pino 的 `trace`、`info`；`nativeLoggerOptions` 输出时再把这两个写回 `verbose`、`log`。
+  - 启动日志器在配置校验之前创建，直接取进程环境变量 `LOG_LEVEL`；值无效时先按 `log` 输出，随后的配置校验报出这个错误。
+  - 不沿用 Nest 文档中的 `NEST_LOG_LEVEL`：只写一个级别名时它只启用这一个级别，还接受 `warn,error` 这样的列表，对应不上 pino 的阈值。它也不起作用：pino 不读它，启动日志器的级别在代码中指定。
 - 每条日志的顶层带当前上下文的 `traceId` 与 `clientIp`；上下文之外的日志（如启动日志）没有这两个字段。
 - `/api` 下的请求结束时记一条请求日志（请求体无法解析的除外，见下文），带请求、响应与响应时间；5xx 与出错的请求记为 `error` 级别，错误在 pino-http 默认的 `err` 中，5xx 时它只是 pino-http 按状态码生成的错误。处理请求时抛出的错误不是 `HttpException` 时，Nest 的 `ExceptionsHandler` 另记一条日志，错误栈在它的 `error` 中，与请求日志的 `traceId` 相同。pino-http 由模块注册，只处理 `/api` 下的请求与两个探针，其他路径不经过它；是否记录在请求进入时按有没有上下文决定，探针没有上下文，不记。
 - 客户端在响应结束前断开时，请求日志的消息是 `request aborted`，顶层没有 `traceId` 与 `clientIp`：pino-http 在连接关闭的回调中写这条日志，那里已不在请求的上下文中。追踪 id 仍在 `req.id` 中。
-- 请求日志隐藏 `Authorization`、`Cookie` 请求头与 `Set-Cookie` 响应头，值换成 `[已隐藏]`。要隐藏更多字段，加到 `src/core/logging/logger-params.ts` 的 `redact.paths`。
+- 请求日志的 `req` 只有 `id`（追踪 id）、`method`、`url` 与 `headers` 中的 `user-agent`，`res` 只有 `statusCode`。其余请求头与响应头都不记，包括 `Authorization`、`Cookie`、`Set-Cookie` 与以后新增的凭据头。`url` 带查询字符串，凭据不要放在查询参数里。要多记字段，改 `src/core/logging/logging.config.ts` 的 `requestLogSerializers`。
 - 探针检查失败时，terminus 另记一条 `error` 级别、消息以 `Health Check has failed!` 开头的日志，不带追踪 id。
 - 请求体无法解析（如 JSON 无效）的请求没有请求日志：pino-http 由模块注册，在请求体解析器之后执行。这类请求的响应仍带 `X-Trace-Id`。
 - 未捕获的异常与未处理的 Promise 拒绝使进程退出前，`main.ts` 监听的 `uncaughtExceptionMonitor` 先记一条 `fatal` 日志：`context` 为 `Process`，`params.origin` 为 `uncaughtException` 或 `unhandledRejection`，`message` 是错误的消息，错误在 `error` 中；抛出的不是 Error 时，`message` 是抛出的值。它只观察，不改变退出行为：之后 Node.js 照常把错误栈以文本写到标准错误，进程以退出码 1 结束，同一个错误因此输出两份。`main.ts` 中的 `await bootstrap()` 失败（如端口被占用）也这样记录，`origin` 为 `unhandledRejection`。监听在 `main.ts` 自己的代码开始执行时注册，它导入的模块在加载时抛出的错误发生在这之前，没有这条日志，只有 Node.js 的文本错误栈。
-- `pnpm dev` 把应用的标准输出与标准错误一起交给 pino-pretty，按 `.pino-prettyrc.json` 显示为 `[时间] 级别: [context] message`，其余字段缩进列在下面，`pid` 与请求、响应头不显示；不是 JSON 的行（如 Node.js 的错误栈）原样输出。`pnpm start` 不格式化，日志是原始的 JSON。格式化放在开发脚本的管道里，不按环境给 pino 配置 transport，应用在任何环境下的输出都相同。
+- `pnpm dev` 把应用的标准输出与标准错误一起交给 pino-pretty，按 `.pino-prettyrc.json` 显示为 `[时间] 级别: [context] message`，其余字段缩进列在下面，`pid` 与请求头不显示；不是 JSON 的行（如 Node.js 的错误栈）原样输出。`pnpm start` 不格式化，日志是原始的 JSON。格式化放在开发脚本的管道里，不按环境给 pino 配置 transport，应用在任何环境下的输出都相同。
 
 ### 健康检查与停机
 
@@ -193,7 +199,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
   ```
 
 - 每个测试文件只调用一次 `createAppTest()`，文件中的用例共用一个应用，全部结束后关闭；应用初始化失败时也会关闭。nestjs-pino 在模块级只保留一个 pino-http 实例，同一进程里的第二个应用仍把请求日志写进第一个应用的 `logs`；靠 Vitest 默认的按文件隔离，不同文件的应用才不会串用，所以不要设置 `isolate: false`。
-- NestJS 的 `CapturingLogger` 收不到 pino 写出的日志，断言日志用 `logs`。
+- NestJS 的 `CapturingLogger` 收不到 pino 写出的日志，断言日志用 `logs`。只用 `logs` 的用例也要取 `app` 夹具（如 `{ app: _app, logs }`）：应用初始化之后，`new Logger()` 的日志才写进 `logs`。
 
 ## 工具链约定
 
@@ -215,7 +221,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 - 相对导入写源文件的真实后缀 `.ts`（`allowImportingTsExtensions`），与 Node.js 直接运行 TypeScript 时的要求一致；oxlint 的 `import/extensions` 报错拦截其他写法。
 - NestJS 使用旧式的实验装饰器：TC39 标准装饰器不支持参数装饰器，`@Inject()`、`@Body()` 都写不出来。所以开启 `experimentalDecorators` 与 `emitDecoratorMetadata`，后者生成依赖注入所需的参数类型元数据，关闭后注入的服务是 `undefined`。`reflect-metadata` 由 `@nestjs/core` 导入，入口不必再导入。
 - oxlint 另外开启 `typescript/no-floating-promises`，拦住漏写的 `await`。
-- `skipLibCheck` 保持为 `true`，原因见[已知上游问题](#已知上游问题)。
+- `skipLibCheck` 保持为 `true`，与 NestJS 官方的 typescript-starter 相同：不检查依赖自带的声明文件，依赖声明中的类型错误不会挡住本项目的类型检查。
 - 不使用 TypeScript 7 已移除的选项，如 `baseUrl`、`moduleResolution: node10`。
 
 ## 升级
@@ -236,12 +242,12 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 
 下列问题影响本项目当前的配置。升级相关依赖时逐条复查；问题修复后删除对应条目，并撤销它要求的规避措施。状态核对于 2026-11-28。
 
-### 关闭 `skipLibCheck` 时 Drizzle 的声明文件报错
+### 被装饰成员的类型为负 BigInt 字面量时转换器崩溃
 
-- **跟踪：** [drizzle-team/drizzle-orm#6728](https://github.com/drizzle-team/drizzle-orm/issues/6728)（OPEN）。
-- **影响：** `skipLibCheck: false` 时，导入 Drizzle 1.0.0-rc.6 的 `drizzle-orm/pg-core` 即因声明文件缺少类型而无法通过类型检查。
-- **处置：** `tsconfig.json` 开启 `skipLibCheck`，不要关闭它。
-- **复查：** issue 关闭，或 Drizzle 发布新版本。
+- **跟踪：** [oxc-project/oxc#30325](https://github.com/oxc-project/oxc/issues/30325)（OPEN；修复 [oxc-project/oxc#30329](https://github.com/oxc-project/oxc/pull/30329) 尚未合并）。
+- **影响：** 开启 `experimentalDecorators` 与 `emitDecoratorMetadata` 时，被装饰成员的类型为负 BigInt 字面量（如 `-1n`）会使 Vite+ 1.8.0 内置的 Oxc 转换器崩溃，`vpx` 与 `vp pack` 都失败。`1n`、`-1` 不受影响。
+- **处置：** 被装饰的成员不使用负 BigInt 字面量类型。
+- **复查：** 升级 vite-plus 时，看内置的 Oxc 是否包含这个修复。
 
 ### 安装时提示 `yuku-core`、`yuku-parser` 已弃用
 
