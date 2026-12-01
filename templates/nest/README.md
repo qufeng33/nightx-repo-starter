@@ -120,16 +120,18 @@ test/                   请求测试
 
 ### 请求上下文与追踪 id
 
-- 每个入口有一份上下文，由 nestjs-cls 保存，类型是 `src/core/context/app-context.ts` 的 `AppContext`：`traceId`、`clientIp`、`userAgent`。注入 `ClsService<AppContext>` 读写。
-- HTTP 请求的上下文由 `setupApplication()` 挂载的中间件建立，只覆盖 `/api` 下的请求。它在应用初始化之前用 `app.use()` 挂载，先于请求体解析器与模块注册的中间件执行，请求体无法解析的请求也有上下文。这是 nestjs-cls 文档 [Using a middleware](https://papooch.github.io/nestjs-cls/setting-up-cls-context/using-a-middleware#using-appuse) 中的写法之一；用 `ClsModule.forRoot()` 的 `middleware.mount` 自动挂载时，中间件在请求体解析器之后执行，而且会挂到全部路径上。
-- 中间件为 `/api` 下的每个请求生成追踪 id，写进响应头 `X-Trace-Id`、上下文的 `traceId` 与请求日志；不采用客户端传来的同名请求头。追踪 id 是 16 个随机字节的 32 位小写十六进制，与 W3C Trace Context 的 trace-id 格式相同。
-- 请求之外（如定时任务）没有上下文，`get()` 返回 `undefined`，`set()` 抛出错误。先用 `ClsService.run()` 建立上下文，再设置追踪 id：
+- 每个入口有一份上下文，由 nestjs-cls 保存。追踪 id 是 nestjs-cls 的请求 id，保存在 `CLS_ID` 下，用 `ClsService.getId()` 读取；其余字段的类型是 `src/core/context/app-context.ts` 的 `AppContext`：`clientIp`、`userAgent`。注入 `ClsService<AppContext>` 读写。
+- HTTP 请求的上下文由 `setupApplication()` 挂载的中间件建立，只覆盖 `/api` 下的请求。它在应用初始化之前用 `app.use()` 挂载，先于请求体解析器与模块注册的中间件执行，请求体无法解析的请求也有上下文。这是 nestjs-cls 文档 [Using a middleware](https://papooch.github.io/nestjs-cls/setting-up-cls-context/using-a-middleware#using-appuse) 中的写法之一。用 `ClsModule.forRoot()` 的 `middleware.mount` 自动挂载时，中间件在请求体解析器之后执行，请求体无法解析的请求没有上下文；它与 pino-http 谁先执行还取决于 `imports` 中两个模块的先后，pino-http 在前时不记请求日志。
+- 中间件按 nestjs-cls 文档的 [Request ID](https://papooch.github.io/nestjs-cls/features-and-use-cases/request-id) 一节开启 `generateId`，为 `/api` 下的每个请求生成追踪 id，写进响应头 `X-Trace-Id` 与请求日志；不采用客户端传来的同名请求头。
+- 追踪 id 由 `generateTraceId()` 生成：uuid 库的 UUID v7，36 位，带连字符。同一进程中按生成顺序递增，同一毫秒内也是，uuid 在同一毫秒内递增计数器；Node.js 的 `crypto.randomUUIDv7()` 在同一毫秒内的顺序是随机的，所以不用它。不同进程生成的追踪 id 只按毫秒时间有序。
+  - 交给 `idGenerator` 的是 `generateTraceId`，不要直接写 uuid 的 `v7`：nestjs-cls 调用 `idGenerator` 时传入请求或方法参数，`v7` 收到参数就不用计数器，同一毫秒内的顺序变成随机的。
+- 请求之外（如定时任务）没有上下文，`get()` 与 `getId()` 返回 `undefined`，`set()` 抛出错误。用 nestjs-cls 的 `@UseCls()` 装饰入口方法，每次调用都建立新的上下文并生成追踪 id，见文档 [Using a Decorator](https://papooch.github.io/nestjs-cls/setting-up-cls-context/using-a-decorator)。被装饰的方法要返回 `Promise`；方法有参数时，按文档写出参数类型，如 `@UseCls<[string]>(…)`。
 
   ```ts
-  await this.cls.run(async () => {
-    this.cls.set("traceId", generateTraceId());
-    await this.runJob();
-  });
+  @UseCls({ generateId: true, idGenerator: generateTraceId })
+  async runJob(): Promise<void> {
+    // 这里的日志带追踪 id。
+  }
   ```
 
 ### 日志
@@ -141,7 +143,7 @@ test/                   请求测试
   - pino 的级别由 `LoggerModule.forRootAsync()` 注入 `ConfigService` 取得，Nest 的 `verbose`、`log` 对应 pino 的 `trace`、`info`；`nativeLoggerOptions` 输出时再把这两个写回 `verbose`、`log`。
   - 启动日志器在配置校验之前创建，直接取进程环境变量 `LOG_LEVEL`；值无效时先按 `log` 输出，随后的配置校验报出这个错误。
   - 不沿用 Nest 文档中的 `NEST_LOG_LEVEL`：只写一个级别名时它只启用这一个级别，还接受 `warn,error` 这样的列表，对应不上 pino 的阈值。它也不起作用：pino 不读它，启动日志器的级别在代码中指定。
-- 每条日志的顶层带当前上下文的 `traceId` 与 `clientIp`；上下文之外的日志（如启动日志）没有这两个字段。
+- 每条日志的顶层带当前上下文的追踪 id（字段 `traceId`）与 `clientIp`；上下文之外的日志（如启动日志）没有这两个字段。
 - `/api` 下的请求结束时记一条请求日志（请求体无法解析的除外，见下文），带请求、响应与响应时间；5xx 与出错的请求记为 `error` 级别，错误在 pino-http 默认的 `err` 中，5xx 时它只是 pino-http 按状态码生成的错误。处理请求时抛出的错误不是 `HttpException` 时，Nest 的 `ExceptionsHandler` 另记一条日志，错误栈在它的 `error` 中，与请求日志的 `traceId` 相同。pino-http 由模块注册，只处理 `/api` 下的请求与两个探针，其他路径不经过它；是否记录在请求进入时按有没有上下文决定，探针没有上下文，不记。
 - 客户端在响应结束前断开时，请求日志的消息是 `request aborted`，顶层没有 `traceId` 与 `clientIp`：pino-http 在连接关闭的回调中写这条日志，那里已不在请求的上下文中。追踪 id 仍在 `req.id` 中。
 - 请求日志的 `req` 只有 `id`（追踪 id）、`method`、`url` 与 `headers` 中的 `user-agent`，`res` 只有 `statusCode`。其余请求头与响应头都不记，包括 `Authorization`、`Cookie`、`Set-Cookie` 与以后新增的凭据头。`url` 带查询字符串，凭据不要放在查询参数里。要多记字段，改 `src/core/logging/logging.config.ts` 的 `requestLogSerializers`。
