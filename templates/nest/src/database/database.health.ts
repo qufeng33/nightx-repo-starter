@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { InjectDrizzle } from "@nestjs/drizzle";
 import { HealthIndicatorService } from "@nestjs/terminus";
+
 import type { Database } from "./database.ts";
 
 const PING_TIMEOUT_MS = 1000;

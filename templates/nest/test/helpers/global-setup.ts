@@ -1,7 +1,9 @@
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { getContainerRuntimeClient } from "testcontainers";
 import type { TestProject } from "vite-plus/test/node";
+
 import { runMigrations } from "#/database/migrations.ts";
+
 import {
   type DatabaseVariables,
   TEMPLATE_DATABASE,

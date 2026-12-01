@@ -2,6 +2,7 @@
 // 咨询锁，同时运行时依次执行。用法见 README 的「数据库」。
 import "./core/validation/zod-locale.ts";
 import { Logger } from "@nestjs/common";
+
 import { validateEnv } from "./core/config/env.validation.ts";
 import { createStartupLogger } from "./core/logging/logging.config.ts";
 import { connectionConfig } from "./database/database.config.ts";

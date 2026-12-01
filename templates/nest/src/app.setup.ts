@@ -2,6 +2,7 @@
 import type { INestApplication } from "@nestjs/common";
 import type { NodeAdapterOptions } from "@nestjs/platform-node";
 import { NativeLogger } from "nestjs-pino";
+
 import { createContextMiddleware } from "./core/context/context.middleware.ts";
 import { LIVENESS_PATH, READINESS_PATH } from "./modules/health/health.controller.ts";
 

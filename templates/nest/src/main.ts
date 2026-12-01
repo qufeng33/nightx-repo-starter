@@ -3,6 +3,7 @@ import { Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 import { type NestNodeApplication, NodeAdapter } from "@nestjs/platform-node";
+
 import { AppModule } from "./app.module.ts";
 import { nodeAdapterOptions, setupApplication } from "./app.setup.ts";
 import { type EnvironmentVariables, validateEnv } from "./core/config/env.validation.ts";
