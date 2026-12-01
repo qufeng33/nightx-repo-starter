@@ -1,6 +1,6 @@
 import { Module } from "@nestjs/common";
 import { TerminusModule } from "@nestjs/terminus";
-import { DatabaseHealthIndicator } from "../../database/database.health.ts";
+import { DatabaseHealthIndicator } from "#/database/database.health.ts";
 import { HealthController } from "./health.controller.ts";
 
 /**

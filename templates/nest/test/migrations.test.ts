@@ -1,7 +1,7 @@
 import type { Connection } from "drizzle-orm/postgres";
 import { expect } from "vite-plus/test";
 import { test } from "./helpers/test-app.ts";
-import { MIGRATION_LOCK_KEY, runMigrations } from "../src/database/migrations.ts";
+import { MIGRATION_LOCK_KEY, runMigrations } from "#/database/migrations.ts";
 import { clientConfig, connect, createTestDatabase } from "./helpers/test-database.ts";
 
 // 应用的库是空库 template1 的副本，启动时从头执行迁移。

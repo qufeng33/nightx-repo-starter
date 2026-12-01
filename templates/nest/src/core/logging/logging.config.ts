@@ -5,8 +5,8 @@ import type { ClsService } from "nestjs-cls";
 import { nativeLoggerOptions, type Params } from "nestjs-pino";
 import type { DestinationStream, Level, SerializedRequest, SerializedResponse } from "pino";
 import type { Options } from "pino-http";
-import { type EnvironmentVariables, envSchema } from "../config/env.validation.ts";
-import type { AppContext } from "../context/app-context.ts";
+import { type EnvironmentVariables, envSchema } from "#/core/config/env.validation.ts";
+import type { AppContext } from "#/core/context/app-context.ts";
 
 /** 每条日志顶层都带当前上下文的追踪 id（`traceId`）与 `clientIp`；不在上下文中时没有这两个字段。 */
 function contextFields(cls: ClsService<AppContext>): { traceId?: string; clientIp?: string } {

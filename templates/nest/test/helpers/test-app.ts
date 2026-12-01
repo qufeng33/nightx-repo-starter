@@ -5,10 +5,10 @@ import { Test } from "@nestjs/testing";
 import { ClsService } from "nestjs-cls";
 import { PARAMS_PROVIDER_TOKEN } from "nestjs-pino";
 import { test as baseTest } from "vite-plus/test";
-import { AppModule } from "../../src/app.module.ts";
-import { nodeAdapterOptions, setupApplication } from "../../src/app.setup.ts";
-import { type EnvironmentVariables, validateEnv } from "../../src/core/config/env.validation.ts";
-import { createLoggerParams } from "../../src/core/logging/logging.config.ts";
+import { AppModule } from "#/app.module.ts";
+import { nodeAdapterOptions, setupApplication } from "#/app.setup.ts";
+import { type EnvironmentVariables, validateEnv } from "#/core/config/env.validation.ts";
+import { createLoggerParams } from "#/core/logging/logging.config.ts";
 import { LogCapture } from "./log-capture.ts";
 import { TEMPLATE_DATABASE, createTestDatabase } from "./test-database.ts";
 

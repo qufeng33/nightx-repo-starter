@@ -5,8 +5,8 @@ import {
   connect as connectDriver,
 } from "drizzle-orm/postgres";
 import { inject } from "vite-plus/test";
-import { validateEnv } from "../../src/core/config/env.validation.ts";
-import { type DatabaseEnvironment, connectionConfig } from "../../src/database/database.config.ts";
+import { validateEnv } from "#/core/config/env.validation.ts";
+import { type DatabaseEnvironment, connectionConfig } from "#/database/database.config.ts";
 
 /** 连接一个数据库的环境变量，值与进程的环境变量一样是字符串。 */
 export type DatabaseVariables = Record<keyof DatabaseEnvironment, string>;

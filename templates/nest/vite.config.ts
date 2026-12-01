@@ -15,9 +15,12 @@ export default defineConfig({
       "import/no-cycle": "error",
       // Vitest 按夹具函数第一个参数的解构判断它依赖哪些夹具，没有依赖时按 Vitest 文档写空解构 `{}`。
       "no-empty-pattern": ["error", { allowObjectPatternsAsParameters: true }],
-      // 相对导入写源文件的真实后缀 .ts，与 Node.js 直接运行 TypeScript 时的要求一致：导入 .ts 文件时省略后缀报错。
-      // 写成 .js 也报错（js: "never"）：类型检查按 NodeNext 把它解析到 .ts，直接运行源码时却找不到文件。
+      // 导入项目中的文件写源文件的真实后缀 .ts，与 Node.js 直接运行 TypeScript 时的要求一致：导入 .ts 文件时省略后缀
+      // 报错。写成 .js 也报错（js: "never"）：类型检查按 NodeNext 把它解析到 .ts，直接运行源码时却找不到文件。
       "import/extensions": ["error", "always", { ignorePackages: true, js: "never" }],
+      // 导入上级目录中的文件用 package.json 的 imports 映射到 src/ 的 #/，不写 ../：路径与导入它的文件在哪里无关，
+      // 下面按目录限制依赖方向的规则也只需匹配 #/ 开头的路径。
+      "import/no-relative-parent-imports": "error",
       // 以下是 ESLint 与 import 插件的 recommended、typescript-eslint 8.74.0 的 strict-type-checked 与 stylistic-type-checked
       // 中不属于正确性类的规则，正确性类的已由 categories 开启。不开 oxlint 中属于 nursery 类的规则：它们不受语义化版本约束。
       // ESLint recommended。不开 no-redeclare：typescript-eslint 的 eslint-recommended 关掉了它，重复声明由类型检查报告。
@@ -136,8 +139,8 @@ export default defineConfig({
             "error",
             {
               patterns: [
-                { regex: "^(\\.\\./)+modules/", message: "src/core 不能导入 src/modules" },
-                { regex: "^(\\.\\./)+database/", message: "src/core 不能导入 src/database" },
+                { regex: "^#/modules/", message: "src/core 不能导入 src/modules" },
+                { regex: "^#/database/", message: "src/core 不能导入 src/database" },
               ],
             },
           ],
@@ -150,9 +153,7 @@ export default defineConfig({
           "no-restricted-imports": [
             "error",
             {
-              patterns: [
-                { regex: "^(\\.\\./)+modules/", message: "src/database 不能导入 src/modules" },
-              ],
+              patterns: [{ regex: "^#/modules/", message: "src/database 不能导入 src/modules" }],
             },
           ],
         },

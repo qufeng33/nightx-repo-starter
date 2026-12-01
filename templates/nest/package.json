@@ -2,6 +2,9 @@
   "name": "template-nest",
   "private": true,
   "type": "module",
+  "imports": {
+    "#/*": "./src/*"
+  },
   "scripts": {
     "dev": "vpx --watch --watch-kill-signal=SIGINT --env-file-if-exists=.env src/main.ts 2>&1 | pino-pretty",
     "build": "vp pack",
