@@ -14,25 +14,14 @@ export default defineConfig({
       "typescript/no-floating-promises": "error",
       // Vitest 按夹具函数第一个参数的解构判断它依赖哪些夹具，没有依赖时按 Vitest 文档写空解构 `{}`。
       "no-empty-pattern": ["error", { allowObjectPatternsAsParameters: true }],
-      // 相对导入写源文件的真实后缀 .ts，与 Node.js 直接运行 TypeScript 时的要求一致。
-      "import/extensions": [
-        "error",
-        "always",
-        {
-          ignorePackages: true,
-          js: "never",
-          jsx: "never",
-          mjs: "never",
-          cjs: "never",
-          ts: "always",
-          tsx: "always",
-        },
-      ],
+      // 相对导入写源文件的真实后缀 .ts，与 Node.js 直接运行 TypeScript 时的要求一致：导入 .ts 文件时省略后缀报错。
+      // 写成 .js 也报错（js: "never"）：类型检查按 NodeNext 把它解析到 .ts，直接运行源码时却找不到文件。
+      "import/extensions": ["error", "always", { ignorePackages: true, js: "never" }],
     },
-    // 依赖方向是 modules → database → core，反过来导入就形成双向依赖。
     overrides: [
       {
-        // core 放横切的基础设施，供 database 与 modules 使用。
+        // 依赖方向是 modules → database → core，反过来导入就形成双向依赖。core 放横切的基础设施，供 database 与
+        // modules 使用。
         files: ["src/core/**"],
         rules: {
           "no-restricted-imports": [

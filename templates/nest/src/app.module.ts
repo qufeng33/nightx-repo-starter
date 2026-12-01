@@ -1,7 +1,7 @@
 import { type DynamicModule, Module } from "@nestjs/common";
 import { ConfigModule, type ConfigModuleOptions, ConfigService } from "@nestjs/config";
 import { DrizzleModule } from "@nestjs/drizzle";
-import { ClsModule } from "nestjs-cls";
+import { ClsModule, ClsService } from "nestjs-cls";
 import { LoggerModule } from "nestjs-pino";
 import { createLoggerParams } from "./core/logging/logging.config.ts";
 import { createDrizzleOptions } from "./database/database.config.ts";
@@ -13,7 +13,7 @@ import { HealthModule } from "./modules/health/health.module.ts";
     ClsModule.forRoot({ global: true }),
     LoggerModule.forRootAsync({
       imports: [ConfigModule],
-      inject: [ConfigService],
+      inject: [ConfigService, ClsService],
       useFactory: createLoggerParams,
     }),
     // 工厂先执行尚未执行的迁移，应用创建完成之前数据库已是最新。

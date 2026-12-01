@@ -1,10 +1,9 @@
+import { once } from "node:events";
 import net from "node:net";
 
 export interface TcpProxy {
   /** 代理监听的 127.0.0.1 端口。 */
   port: number;
-  /** 经代理的连接中，两端都还开着的个数。 */
-  readonly connections: number;
   /** 设为 `true` 时丢弃两个方向的数据，连接保持打开，模拟网络黑洞；设回 `false` 后照常转发新的数据。 */
   blackhole: boolean;
   /** 断开全部连接并停止监听。 */
@@ -30,22 +29,17 @@ export async function startTcpProxy(host: string, port: number): Promise<TcpProx
       });
     }
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await once(server.listen(0, "127.0.0.1"), "listening");
   const address = server.address();
   if (address === null || typeof address === "string") {
     throw new Error("TCP 代理没有监听在 TCP 端口上");
   }
   const proxy: TcpProxy = {
     port: address.port,
-    get connections() {
-      return pairs.size;
-    },
     blackhole: false,
     async close() {
       for (const pair of pairs) pair[0].destroy();
-      await new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      );
+      await server[Symbol.asyncDispose]();
     },
   };
   return proxy;
