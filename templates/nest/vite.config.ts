@@ -17,7 +17,12 @@ export default defineConfig({
       "no-empty-pattern": ["error", { allowObjectPatternsAsParameters: true }],
       // 导入项目中的文件写源文件的真实后缀 .ts，与 Node.js 直接运行 TypeScript 时的要求一致：导入 .ts 文件时省略后缀
       // 报错。写成 .js 也报错（js: "never"）：类型检查按 NodeNext 把它解析到 .ts，直接运行源码时却找不到文件。
-      "import/extensions": ["error", "always", { ignorePackages: true, js: "never" }],
+      // import type 也检查（checkTypeImports），写法与普通导入一致；这条规则默认跳过它们。
+      "import/extensions": [
+        "error",
+        "always",
+        { ignorePackages: true, checkTypeImports: true, js: "never" },
+      ],
       // 导入上级目录中的文件用 package.json 的 imports 映射到 src/ 的 #/，不写 ../：路径与导入它的文件在哪里无关，
       // 下面按目录限制依赖方向的规则也只需匹配 #/ 开头的路径。
       "import/no-relative-parent-imports": "error",
