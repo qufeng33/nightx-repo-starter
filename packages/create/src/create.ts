@@ -10,6 +10,7 @@ import * as p from "@clack/prompts";
 import { detectAgent } from "std-env";
 import validatePackageName from "validate-npm-package-name";
 
+import packageJson from "../package.json" with { type: "json" };
 import { PACKED_DOTFILES } from "./dotfiles.ts";
 
 const MIN_NODE_MAJOR = 26;
@@ -55,11 +56,7 @@ const USAGE = `用法：create-nightx [项目目录] [选项]
 通过 npm create 运行时，选项前要加 --，例如：
   npm create @nightx@latest my-app -- --template nest`;
 
-const { version } = JSON.parse(
-  fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-) as {
-  version: string;
-};
+const { version } = packageJson;
 
 /** 预期内的失败。消息说明原因，直接显示给用户，不打印调用栈。 */
 class CreateError extends Error {}
