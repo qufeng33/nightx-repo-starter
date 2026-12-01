@@ -1,8 +1,6 @@
 import { describe, expect, inject } from "vite-plus/test";
-import { createAppTest } from "./helpers/test-app.ts";
+import { test } from "./helpers/test-app.ts";
 import { execute } from "./helpers/test-database.ts";
-
-const test = createAppTest();
 
 const PROBES = ["/livez", "/readyz"];
 

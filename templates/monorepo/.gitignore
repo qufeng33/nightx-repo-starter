@@ -3,6 +3,10 @@ node_modules/
 dist/
 .turbo/
 
+# Vitest 写出的报告与附件、覆盖率报告
+.vitest/
+coverage/
+
 # 本地环境变量；.env.example 用于提交示例
 .env
 .env.*

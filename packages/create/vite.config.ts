@@ -42,6 +42,8 @@ export default defineConfig({
     ],
   },
   test: {
+    expect: { requireAssertions: true },
+    allowOnly: false,
     // 构建把模板复制到 dist/templates，其中有模板自己的测试文件；Vitest 默认不排除 dist，所以只找 test/ 下的测试。
     include: ["test/**/*.test.ts"],
     // 端到端测试要打包、生成项目并真实安装依赖，单个用例可能需要几分钟。
@@ -71,9 +73,14 @@ function templateCopies(outputDir: string) {
   );
 }
 
-/** 被打包依赖的许可证要求随产物附上版权与许可声明，缺少许可证文件时构建失败。 */
+/** 被打包依赖的许可证要求随产物附上版权与许可声明，缺少名称、版本、许可证标识或许可证文件时构建失败。 */
 function renderThirdPartyLicenses(dependencies: Dependency[]): string {
   const sections = dependencies.map(({ name, version, license, licenseText }) => {
+    if (name === null || version === null || license === null) {
+      throw new Error(
+        `被打包的依赖缺少 name、version 或 license：${JSON.stringify({ name, version, license })}`,
+      );
+    }
     if (!licenseText) {
       throw new Error(`被打包的依赖 ${name}@${version} 没有许可证文件。`);
     }

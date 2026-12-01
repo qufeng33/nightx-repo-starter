@@ -21,8 +21,9 @@ export async function startTcpProxy(host: string, port: number): Promise<TcpProx
       from.on("data", (chunk) => {
         if (!proxy.blackhole) to.write(chunk);
       });
-      // 一端出错或关闭时关掉另一端；错误本身不用处理，关闭就是结果。
-      from.on("error", () => {});
+      from.on("error", () => {
+        // 监听只为不让错误作为未处理的 error 事件抛出；随后的 close 回调关掉另一端。
+      });
       from.on("close", () => {
         pairs.delete(pair);
         to.destroy();
