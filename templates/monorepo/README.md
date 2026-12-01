@@ -65,12 +65,12 @@ vite.config.ts          全仓共用的格式化、lint 与类型检查配置
 
 - 类型检查由 Vite+ 内置的 tsrs（TypeScript 7.1 的 Rust 移植）完成，`vp check` 在 lint 的同时报告类型错误。
 - 根目录另装与 Vite+ 内置版本相同的 `tsrs`，供编辑器语言服务使用，路径为 `node_modules/tsrs/tsdk`。
-- 不安装 `typescript` 包，原因见[已知上游问题](#已知上游问题)。
+- 不安装 `typescript` 包：类型检查与编辑器语言服务都由 tsrs 提供。
 - 各包的 `tsconfig.json` 继承 `@repo/typescript-config/base.json`，并在 `devDependencies` 中写 `"@repo/typescript-config": "workspace:*"`。turbo 依据这条包间依赖，把共享配置计入各包的缓存哈希。
 - `base.json` 只放与运行环境无关的严格选项。`module`、`moduleResolution`、`lib`、`types`、`jsx` 由各包按运行环境设置。
 - `verbatimModuleSyntax` 已开启：只作类型使用的导入必须写成 `import type`。
 - `skipLibCheck` 保持为 `true`，与 NestJS 官方的 typescript-starter 相同：不检查依赖自带的声明文件，依赖声明中的类型错误不会挡住本项目的类型检查。
-- 用 `vp pack` 输出类型声明（`.d.mts`）的库，要在 `tsconfig.json` 中开启 `declaration` 与 `isolatedDeclarations`，并为所有导出写明类型。
+- 用 `vp pack` 输出类型声明（`.d.mts`）的库，要在 `tsconfig.json` 中开启 `declaration` 与 `isolatedDeclarations`，并为所有导出写明类型：没有 `typescript` 包，声明由 Oxc 逐个文件生成。
 - 不使用 TypeScript 7 已移除的选项，如 `baseUrl`、`moduleResolution: node10`。
 
 ## 升级
@@ -87,19 +87,3 @@ vite.config.ts          全仓共用的格式化、lint 与类型检查配置
   - 如果声明了 `vitest`：`overrides` 中的 `vitest@*` 改为输出中 `vitest` 的版本。
 
   安装后用 `pnpm exec vp toolchain` 核对。`vite-plus` 与 `vite` 别名的版本不匹配时，Vite+ 会在运行 Vite 命令前停止，并提示运行 `vp migrate`。
-
-## 已知上游问题
-
-下列问题影响本项目当前的配置。升级相关依赖时逐条复查；问题修复后删除对应条目，并撤销它要求的规避措施。状态核对于 2026-11-28。
-
-### TypeScript 7.0 没有稳定的编译器 API
-
-- **影响：** TypeScript 7.0 的 `typescript` 包根导出只有版本信息，编译器接口只以实验性的 `unstable/*` 子路径提供。Vite+ 内置的 tsdown 0.23.4 生成类型声明时，未开启 `isolatedDeclarations` 就要求安装 `typescript` 包，并提示尚不支持 7.0。
-- **处置：** 不安装 `typescript` 包，类型检查由 tsrs 完成。需要输出类型声明的库开启 `isolatedDeclarations`，由 Oxc 生成声明。
-- **复查：** TypeScript 7.1 正式发布时。
-
-### 安装时提示 `yuku-core`、`yuku-parser` 已弃用
-
-- **影响：** Vite+ 内核 `@voidzero-dev/vite-plus-core` 8.3.8001 依赖这两个包。它们因上游合并为 `yuku` 包而标记弃用，`pnpm install` 因此打印 `2 deprecated subdependencies found`。弃用说明称现有安装可以继续使用，但不再修复。
-- **处置：** 无需处理，不覆盖它们的版本。
-- **复查：** 升级 vite-plus 时。
