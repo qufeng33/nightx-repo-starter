@@ -1,6 +1,6 @@
 import { getDrizzleToken } from "@nestjs/drizzle";
 import { expect, inject } from "vite-plus/test";
-import type { Database } from "../src/database/database.ts";
+import type { Database } from "#/database/database.ts";
 import { test as baseTest } from "./helpers/test-app.ts";
 import { startTcpProxy } from "./helpers/tcp-proxy.ts";
 
