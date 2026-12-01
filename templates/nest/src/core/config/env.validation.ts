@@ -1,14 +1,25 @@
 import { z } from "zod";
 
+// 端口只接受十进制数字：z.coerce.number() 会把空白转成 0，把 0x50、8e1 转成 80。
+const port = z.string().regex(/^\d+$/).transform(Number);
+
 /**
  * 应用读取的全部环境变量。新加变量写在这里；字符串变量写 `.min(1)` 或更严格的规则，空字符串才会报错。
  * 自定义的错误消息不要写入变量的值：{@link validateEnv} 原样输出消息。
  */
 export const envSchema = z.object({
-  // 只接受十进制数字：z.coerce.number() 会把空白转成 0，把 0x50、8e1 转成 80。
-  PORT: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().max(65_535)).default(3000),
+  // 0 表示由系统分配端口。
+  PORT: port.pipe(z.number().max(65_535)).default(3000),
   // 输出这一级及以上的日志，取值是 Nest 的级别名。不含 fatal：error 级别的日志（如配置错误）总要输出。
   LOG_LEVEL: z.enum(["verbose", "debug", "log", "warn", "error"]).default("log"),
+  DATABASE_HOST: z.string().min(1),
+  // 不接受 0：驱动把 0 当作没传，改用 PGPORT 环境变量或 5432，会连到别的数据库。
+  DATABASE_PORT: port.pipe(z.number().min(1).max(65_535)).default(5432),
+  DATABASE_USER: z.string().min(1),
+  DATABASE_PASSWORD: z.string().min(1),
+  DATABASE_NAME: z.string().min(1),
+  // 取值同 libpq 的 sslmode：verify-ca 校验证书，verify-full 还校验主机名，require 加密但不校验证书。
+  DATABASE_SSL: z.enum(["disable", "require", "verify-ca", "verify-full"]).default("disable"),
 });
 
 /** 校验后的环境变量。读取时注入 `ConfigService<EnvironmentVariables, true>`，`get()` 才按变量名检查类型。 */

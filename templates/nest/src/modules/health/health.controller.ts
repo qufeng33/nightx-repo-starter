@@ -1,5 +1,6 @@
 import { Controller, Get } from "@nestjs/common";
 import { HealthCheck, type HealthCheckResult, HealthCheckService } from "@nestjs/terminus";
+import { DatabaseHealthIndicator } from "../../database/database.health.ts";
 
 /** 存活探针的路径，不带全局前缀。 */
 export const LIVENESS_PATH = "livez";
@@ -13,7 +14,10 @@ export const READINESS_PATH = "readyz";
  */
 @Controller()
 export class HealthController {
-  constructor(private readonly health: HealthCheckService) {}
+  constructor(
+    private readonly health: HealthCheckService,
+    private readonly database: DatabaseHealthIndicator,
+  ) {}
 
   @Get(LIVENESS_PATH)
   @HealthCheck()
@@ -24,6 +28,6 @@ export class HealthController {
   @Get(READINESS_PATH)
   @HealthCheck()
   readyz(): Promise<HealthCheckResult> {
-    return this.health.check([]);
+    return this.health.check([() => this.database.isHealthy("database")]);
   }
 }

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { filterLogLevels, type LogLevel } from "@nestjs/common";
+import { ConsoleLogger, filterLogLevels, type LogLevel } from "@nestjs/common";
 import type { ConfigService } from "@nestjs/config";
 import { ClsServiceManager } from "nestjs-cls";
 import { nativeLoggerOptions, type Params } from "nestjs-pino";
@@ -58,15 +58,22 @@ const PINO_LEVELS = {
 } satisfies Record<EnvironmentVariables["LOG_LEVEL"], Level>;
 
 /**
- * main.ts 的启动日志器输出的级别：`LOG_LEVEL` 及以上，与之后 pino 的级别相同。启动日志器在配置校验之前创建，
- * 所以直接传入进程环境变量的值；值无效时按默认值，随后的配置校验报出这个错误。
- * 级别在代码中指定，Nest 的 `NEST_LOG_LEVEL` 环境变量不起作用。
+ * 启动日志器输出的级别：`LOG_LEVEL` 及以上，与之后 pino 的级别相同。值未经校验，无效时按默认值，随后的配置
+ * 校验报出这个错误。级别在代码中指定，Nest 的 `NEST_LOG_LEVEL` 环境变量不起作用。
  */
 export function startupLogLevels(value: string | undefined): LogLevel[] {
   const schema = envSchema.shape.LOG_LEVEL;
   // parse(undefined) 得到默认值。
   const level = schema.safeParse(value).data ?? schema.parse(undefined);
   return filterLogLevels(`>=${level}`);
+}
+
+/**
+ * 启动日志器：pino 接管之前的日志由它输出，字段与级别同之后的日志。`main.ts` 与 `migrate.ts` 在配置校验之前
+ * 创建它，所以直接传入进程环境变量 `LOG_LEVEL` 的值。
+ */
+export function createStartupLogger(logLevel: string | undefined): ConsoleLogger {
+  return new ConsoleLogger({ json: true, logLevels: startupLogLevels(logLevel) });
 }
 
 /**

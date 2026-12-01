@@ -1,12 +1,12 @@
 import "./core/validation/zod-locale.ts";
-import { ConsoleLogger, Logger } from "@nestjs/common";
+import { Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 import { type NestNodeApplication, NodeAdapter } from "@nestjs/platform-node";
 import { AppModule } from "./app.module.ts";
 import { nodeAdapterOptions, setupApplication } from "./app.setup.ts";
 import { type EnvironmentVariables, validateEnv } from "./core/config/env.validation.ts";
-import { startupLogLevels } from "./core/logging/logging.config.ts";
+import { createStartupLogger } from "./core/logging/logging.config.ts";
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestNodeApplication>(
@@ -16,7 +16,7 @@ async function bootstrap(): Promise<void> {
     {
       // 启动日志器：setupApplication() 换成 pino 之前的日志由它输出，应用创建失败时的错误也是。字段与级别都与
       // 之后的日志相同。不缓存启动日志：缓存时，启动卡住期间一行都不输出。
-      logger: new ConsoleLogger({ json: true, logLevels: startupLogLevels(process.env.LOG_LEVEL) }),
+      logger: createStartupLogger(process.env.LOG_LEVEL),
     },
   );
   setupApplication(app);

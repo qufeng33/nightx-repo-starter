@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { TerminusModule } from "@nestjs/terminus";
+import { DatabaseHealthIndicator } from "../../database/database.health.ts";
 import { HealthController } from "./health.controller.ts";
 
 /**
@@ -11,5 +12,6 @@ const SHUTDOWN_DELAY_MS = 5000;
 @Module({
   imports: [TerminusModule.forRoot({ gracefulShutdownTimeoutMs: SHUTDOWN_DELAY_MS })],
   controllers: [HealthController],
+  providers: [DatabaseHealthIndicator],
 })
 export class HealthModule {}
