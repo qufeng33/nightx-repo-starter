@@ -51,7 +51,7 @@ pnpm check
 ```bash
 pnpm install
 pnpm check   # 格式、lint、类型检查与版本一致性检查
-pnpm test    # 端到端测试
+pnpm test    # 端到端测试，需要 Docker
 pnpm build   # 构建 packages/create/dist，并把模板复制进去
 ```
 
@@ -60,11 +60,18 @@ pnpm build   # 构建 packages/create/dist，并把模板复制进去
 - **CI：** 推送到 main 与拉取请求时，在 Ubuntu 与 macOS 上运行 `pnpm check` 与 `pnpm test`，并用 zizmor 检查工作流的安全问题，「CI 通过」汇总这些任务的结果；拉取请求另检查标题。
 - **版本一致性：** 三个工作区中，同一个依赖、`overrides` 中同一个选择器与 `devEngines` 的版本必须相同；vite-plus 依赖的 `tsrs`、`vite` 等包，版本还要与已安装的 vite-plus 声明的相同。`pnpm check` 会检查这两项。升级时三处一起改。
 - **依赖更新：** Renovate 开拉取请求升级依赖，同一个依赖在三个工作区的升级放在同一个拉取请求中。vite-plus 的升级要在同一分支上补改 `catalog.vite` 与 `catalog.tsrs`，见模板 README 的「升级」一节。升级后按 [docs/upstream-issues.md](docs/upstream-issues.md) 复查该依赖的一节。
-- **端到端测试：** 打包后在系统临时目录中分别经 `npm exec` 与 `pnpm dlx` 生成项目，确认文件与模板一致，再在其中安装依赖、运行项目自己的命令；其余用例覆盖参数、目录状态与写入失败后的回滚。nest 项目还要用 node 直接启动构建产物，应用进程只带用例给出的环境变量：
+- **端到端测试：** 打包后在系统临时目录中分别经 `npm exec` 与 `pnpm dlx` 生成项目，确认文件与模板一致，再在其中安装依赖、运行项目自己的命令；其余用例覆盖参数、目录状态与写入失败后的回滚。nest 项目还要用 node 直接运行构建产物，进程只带用例给出的环境变量。先做不需要数据库的检查：
   - 配置无效时启动失败，报错是中文，日志仍是 JSON，`LOG_LEVEL` 与 `NEST_LOG_LEVEL` 都设成 `fatal` 也照样输出；
-  - 正常启动后请求探针与 `/api` 下的路径，核对追踪 id 与请求日志；
+  - 数据库连不上时，迁移入口 `dist/migrate.mjs` 与应用都以退出码 1 结束，错误写成 JSON 日志，应用不监听端口。
+
+  再用 testcontainers 启动 PostgreSQL：
+  - 迁移入口在空库上执行迁移；
+  - 应用在另一个空库上启动，启动时执行迁移，`/readyz` 的数据库检查通过；请求探针与 `/api` 下的路径，核对追踪 id 与请求日志；
   - 在同一端口再启动一个实例，它记下 fatal 日志后以退出码 1 结束；
   - 发送 `SIGTERM` 后，关闭前的等待期间就绪探针返回 503、其他请求照常处理，进程最后以同一个信号退出，标准输出全程是 JSON。
+
+  端到端测试与 nest 模板的请求测试都要用 Docker。没有 Docker 时（如 GitHub 的 macOS 运行器）设置 `E2E_NO_DOCKER=1`，nest 项目只跑单元测试（`pnpm test --project unit`），构建产物只做上面不需要数据库的检查；CI 的 macOS 任务这样设置，数据库相关的测试只在 Ubuntu 上运行。测试不在检测不到 Docker 时自动跳过，否则本地没装 Docker 也会显示全部通过。
+
 - **手动验证：** 逐项回答的提问流程与 Node.js 版本检查没有自动化测试。改动后运行 `pnpm build`，再在临时目录中运行 `node <本仓库>/packages/create/dist/create.mjs`；旧版 Node.js 用 `pnx node@24 packages/create/dist/create.mjs` 检查。
 - **打包：** 发布包只含 `dist`，运行时依赖全部打进产物。`packages/create/vite.config.ts` 的 `pack.deps.onlyBundle` 列出允许打进产物的依赖，名单以外的依赖使构建失败；被打包依赖的许可证写入 `dist/THIRD-PARTY-LICENSES.md`。
 - **发布：** `publishConfig` 固定发布到 npm 官方仓库并按公开包发布，不受用户配置的镜像影响。

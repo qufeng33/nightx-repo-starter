@@ -1,0 +1,42 @@
+import { Logger } from "@nestjs/common";
+import { type ConnectConfig, connect, drizzle } from "drizzle-orm/postgres";
+import { migrate } from "drizzle-orm/postgres/migrator";
+
+/** 迁移文件所在的目录，相对于当前工作目录，同 `drizzle.config.ts` 的 `out`。 */
+const MIGRATIONS_FOLDER = "drizzle";
+
+/**
+ * 迁移时持有的会话级咨询锁的键，任取的常量。同一个数据库中，别的咨询锁不要用这个值。
+ * 咨询锁按数据库区分，不同数据库的迁移互不等待。
+ */
+export const MIGRATION_LOCK_KEY = 4_237_510_981;
+
+/**
+ * 执行尚未执行的迁移。应用启动时与 `dist/migrate.mjs` 都调用它。
+ *
+ * 先在一条专用连接上取得咨询锁，同一数据库上同时开始的迁移因此依次执行，后执行的发现没有待执行的迁移。
+ * Drizzle 的迁移器自己不加锁：它先读出已执行的迁移，再在一个事务中执行其余的，并发时同一个迁移会执行两次。
+ * 锁被占用时一直等待，不设时限。结束时关闭连接，锁随会话释放，进程中途退出时也一样。
+ * 锁绑定在数据库会话上，要直连数据库或经会话级的连接池；经 PgBouncer 的事务级连接池时锁不起作用。
+ *
+ * @throws 连接失败或迁移失败时抛出。迁移失败时，这次执行的迁移在同一个事务中一起回滚。
+ */
+export async function runMigrations(config: ConnectConfig): Promise<void> {
+  const logger = new Logger("Migrations");
+  const client = await connect(config);
+  try {
+    const { rows } = await client.query(
+      "select pg_try_advisory_lock($1) as locked",
+      [MIGRATION_LOCK_KEY],
+      { mode: "object" },
+    );
+    if (rows[0]?.locked !== true) {
+      logger.log("另一个进程正在迁移，等待它结束");
+      await client.query("select pg_advisory_lock($1)", [MIGRATION_LOCK_KEY]);
+    }
+    await migrate(drizzle({ client }), { migrationsFolder: MIGRATIONS_FOLDER });
+    logger.log("迁移已是最新");
+  } finally {
+    await client.end();
+  }
+}

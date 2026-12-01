@@ -10,3 +10,9 @@ catalog:
 
 overrides:
   vite@*: "catalog:"
+
+# 生成器的端到端测试经 testcontainers 引入这几个依赖，安装脚本不执行，理由见 templates/nest/pnpm-workspace.yaml。
+allowBuilds:
+  cpu-features: false
+  protobufjs: false
+  ssh2: false

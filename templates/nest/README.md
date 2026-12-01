@@ -1,6 +1,6 @@
 # NestJS 项目
 
-由 `@nightx/create` 的 nest 模板生成：单包 NestJS 项目，带配置校验、请求上下文、结构化日志与健康检查，工具链统一使用 Vite+。
+由 `@nightx/create` 的 nest 模板生成：单包 NestJS 项目，带配置校验、请求上下文、结构化日志、健康检查与 PostgreSQL 数据库（Drizzle ORM），工具链统一使用 Vite+。
 
 ## 环境要求
 
@@ -11,34 +11,42 @@
 
 `vp`（Vite+）是项目本地依赖，不需要全局安装。
 
+应用运行时要连接 PostgreSQL，见[数据库](#数据库)。`pnpm test` 中的请求测试用 Docker 启动 PostgreSQL，见[测试](#测试)。
+
 不要在 pnpm 的全局配置中设置 `runtimeOnFail`。它优先于 `devEngines.runtime.onFail`：设为 `error` 或 `ignore` 时，pnpm 不再下载 Node.js，改用本机已有的版本：普通安装会删除锁文件中的 Node.js 记录，锁文件因此在不同机器之间来回改动；冻结安装（CI 中默认如此）则因锁文件与配置不符而失败。
 
 ## 快速开始
 
 ```bash
-pnpm install # 安装依赖；首次安装时下载声明版本的 Node.js
-pnpm dev     # 启动开发服务，默认端口 3000
+pnpm install         # 安装依赖；首次安装时下载声明版本的 Node.js
+cp .env.example .env # 把 DATABASE_* 改成本地 PostgreSQL 的连接信息
+pnpm dev             # 启动开发服务，默认端口 3000；先执行尚未执行的迁移
 ```
 
-| 命令         | 作用                                                                                                                           |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `pnpm dev`   | 用 `vpx --watch` 直接运行 TypeScript 源码，日志经 pino-pretty 格式化；改动后以 `SIGINT` 重启，不经过停机前的等待；不做类型检查 |
-| `pnpm check` | 格式、lint 与类型检查                                                                                                          |
-| `pnpm test`  | 运行单元测试与请求测试                                                                                                         |
-| `pnpm build` | 用 `vp pack` 打包成 `dist/main.mjs`，依赖保持外部引用，附源码映射                                                              |
-| `pnpm start` | 运行构建产物；开启源码映射，错误栈中的位置指向 `src/` 下的源码                                                                 |
+| 命令               | 作用                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm dev`         | 用 `vpx --watch` 直接运行 TypeScript 源码，日志经 pino-pretty 格式化；改动后以 `SIGINT` 重启，不经过停机前的等待；不做类型检查 |
+| `pnpm check`       | 格式、lint 与类型检查                                                                                                          |
+| `pnpm test`        | 运行单元测试与请求测试；请求测试需要 Docker                                                                                    |
+| `pnpm build`       | 用 `vp pack` 打包成应用入口 `dist/main.mjs` 与迁移入口 `dist/migrate.mjs`，依赖保持外部引用，附源码映射                        |
+| `pnpm start`       | 运行构建产物；开启源码映射，错误栈中的位置指向 `src/` 下的源码                                                                 |
+| `pnpm db:generate` | 按 `src/database/schema.ts` 生成迁移文件，写入 `drizzle/`                                                                      |
+| `pnpm db:migrate`  | 运行 `dist/migrate.mjs`，只执行迁移，要先构建                                                                                  |
 
 ## 目录结构
 
 ```
 package.json            脚本；devEngines 固定 pnpm 与 Node.js 的版本
-pnpm-workspace.yaml     Vite+ 工具链版本（catalog）与依赖覆盖
+pnpm-workspace.yaml     Vite+ 工具链版本（catalog）、依赖覆盖与依赖的安装脚本、skill 的设置
 tsconfig.json           TypeScript 编译选项
-vite.config.ts          格式化、lint、类型检查与打包配置
+vite.config.ts          格式化、lint、测试与打包配置
+drizzle.config.ts       drizzle-kit 的配置，只供 pnpm db:generate 使用
 .env.example            环境变量示例
 .pino-prettyrc.json     pnpm dev 格式化日志的设置
+drizzle/                迁移文件
 src/
-  main.ts               入口：创建、设置并启动应用
+  main.ts               应用入口：创建、设置并启动应用
+  migrate.ts            迁移入口
   app.module.ts         根模块
   app.setup.ts          main.ts 与测试共用的应用设置
   core/                 横切的基础设施
@@ -46,22 +54,29 @@ src/
     context/            请求上下文与追踪 id
     logging/            日志配置
     validation/         zod 的全局设置
+  database/             表结构、连接、迁移与数据库的健康检查
   modules/              功能模块
     health/             健康检查
 test/                   请求测试
-  helpers/              创建测试应用、收集日志
+  helpers/              创建测试应用与测试数据库、收集日志、模拟网络中断的 TCP 代理
 ```
 
-- `src/core` 供 `src/modules` 使用，不能反过来导入 `src/modules`，lint 报错拦截。
+- 依赖方向是 `src/modules` → `src/database` → `src/core`：`src/core` 不能导入 `src/database` 与 `src/modules`，`src/database` 不能导入 `src/modules`，lint 报错拦截。
 - 文件名照 Nest 的写法：Nest 的构件写成 `<名称>.<类型>.ts`，如 `health.module.ts`、`health.controller.ts`、`context.middleware.ts`；交给 `forRootAsync()` 的参数工厂写成 `<名称>.config.ts`，如 `logging.config.ts`。`env.validation.ts` 取自 Nest 的配置文档，`app.setup.ts` 与 `app.module.ts` 并列。其他文件只用名称，如 `app-context.ts`、`zod-locale.ts`。`.interface.ts` 只放类型，`app-context.ts` 还有生成追踪 id 的函数，所以不用这个后缀。
 - 项目使用 ESM（`"type": "module"`）。
 
 ## 环境变量
 
-| 变量        | 默认值 | 说明                                                                                                                 |
-| ----------- | ------ | -------------------------------------------------------------------------------------------------------------------- |
-| `PORT`      | `3000` | 监听的端口，0 到 65535 的十进制整数；0 表示由系统分配。监听所有网卡                                                  |
-| `LOG_LEVEL` | `log`  | 输出这一级及以上的日志。取值是 Nest 的级别名，由低到高为 `verbose`、`debug`、`log`、`warn`、`error`，见[日志](#日志) |
+| 变量                | 默认值    | 说明                                                                                                                                                                                       |
+| ------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PORT`              | `3000`    | 监听的端口，0 到 65535 的十进制整数；0 表示由系统分配。监听所有网卡                                                                                                                        |
+| `LOG_LEVEL`         | `log`     | 输出这一级及以上的日志。取值是 Nest 的级别名，由低到高为 `verbose`、`debug`、`log`、`warn`、`error`，见[日志](#日志)                                                                       |
+| `DATABASE_HOST`     | 必填      | PostgreSQL 的主机名或地址                                                                                                                                                                  |
+| `DATABASE_PORT`     | `5432`    | PostgreSQL 的端口，1 到 65535 的十进制整数                                                                                                                                                 |
+| `DATABASE_USER`     | 必填      | 数据库账号，要有执行迁移的权限，见[数据库](#数据库)                                                                                                                                        |
+| `DATABASE_PASSWORD` | 必填      | 数据库账号的密码                                                                                                                                                                           |
+| `DATABASE_NAME`     | 必填      | 数据库名                                                                                                                                                                                   |
+| `DATABASE_SSL`      | `disable` | 取值同 libpq 的 `sslmode`：`disable` 不加密；`require` 加密但不校验证书；`verify-ca` 校验证书链；`verify-full` 还校验证书中的主机名与连接的主机是否相符。校验用的根证书见[数据库](#数据库) |
 
 - 启动时由 `@nestjs/config` 的 `ConfigModule` 读取进程的环境变量，用 `src/core/config/env.validation.ts` 的 `envSchema`（zod）校验。值无效时进程退出，错误信息逐行列出变量名与原因，不含变量的值：
 
@@ -74,9 +89,9 @@ test/                   请求测试
 
 - 校验写成 `ConfigModule` 的 `validate` 函数（`validateEnv()`），不用 `validationSchema`：后者也接受 zod 的 schema，但错误信息的前缀固定为英文 `Config validation error: `，也不能只对环境变量使用「未设置」「不能为空」这两条消息。
 
-- `pnpm dev` 与 `pnpm start` 读取项目根目录的 `.env`，可由 `.env.example` 复制得到；环境中已设置的变量优先。直接运行 `node dist/main.mjs` 时不读取 `.env`，`ConfigModule` 自己也不读（`ignoreEnvFile`）。`.env` 由 Node.js 解析，规则与 dotenv 有差异：不支持 `KEY: value` 写法，引号内不支持转义的引号。找不到 `.env` 时，Node.js 向标准错误写一行文本 `.env not found. Continuing without it.`，它不是应用的日志。
+- `pnpm dev`、`pnpm start` 与 `pnpm db:migrate` 读取项目根目录的 `.env`，可由 `.env.example` 复制得到；环境中已设置的变量优先。直接运行 `node dist/main.mjs`、`node dist/migrate.mjs` 时不读取 `.env`，`ConfigModule` 自己也不读（`ignoreEnvFile`）。`.env` 由 Node.js 解析，规则与 dotenv 有差异：不支持 `KEY: value` 写法，引号内不支持转义的引号。找不到 `.env` 时，Node.js 向标准错误写一行文本 `.env not found. Continuing without it.`，它不是应用的日志。
 - 新加变量时，在 `envSchema` 中加一项。字符串变量写 `.min(1)` 或更严格的规则（如 `z.url()`、`z.enum()`），否则空字符串被当作合法值，`env.validation.test.ts` 会因此失败。自定义的错误消息不要写入变量的值：`validateEnv()` 原样输出消息，值可能是密钥。
-- 读取配置时注入 `ConfigService<EnvironmentVariables, true>`，用 `get("PORT", { infer: true })` 取值，所在模块导入 `ConfigModule`；不直接读 `process.env`。唯一的例外是 `main.ts` 的启动日志器：它在配置校验之前创建，直接取 `LOG_LEVEL`，见[日志](#日志)。泛型写在注入处：不写时 `get()` 接受任意键、返回 `any`；写成类型别名再注入时，别名只能用 `import type` 导入，启动时报找不到依赖，见[依赖注入](#依赖注入)。
+- 读取配置时注入 `ConfigService<EnvironmentVariables, true>`，用 `get("PORT", { infer: true })` 取值，所在模块导入 `ConfigModule`；不直接读 `process.env`。例外只在两个入口：`main.ts` 与 `migrate.ts` 的启动日志器在配置校验之前创建，直接取 `LOG_LEVEL`，见[日志](#日志)；`migrate.ts` 不创建 Nest 应用，直接用 `validateEnv()` 校验 `process.env`。泛型写在注入处：不写时 `get()` 接受任意键、返回 `any`；写成类型别名再注入时，别名只能用 `import type` 导入，启动时报找不到依赖，见[依赖注入](#依赖注入)。
 
 ## 后端约定
 
@@ -84,7 +99,7 @@ test/                   请求测试
 
 - `AppModule` 的 `@Module()` 列出全部模块，写法同 NestJS 官方的模板。配置是例外：`AppModule.forRoot(options)` 由调用方传入 `ConfigModule.forRoot()` 的选项。`main.ts` 传入读取并校验进程环境变量的选项；测试经 `load` 传入各文件的配置，并设置 `skipProcessEnv`，配置不取自也不写入 `process.env`。`ConfigModule.forRoot()` 在调用时就读取、校验 `process.env`，并把默认值写回 `process.env`，写在 `@Module()` 里时导入根模块就会执行，测试无法按文件换配置。
 - 只能写在应用实例上、模块里注册不了的设置，都放在 `app.setup.ts`：NodeAdapter 的选项与 `setupApplication()`。测试调用同一组函数，与生产走同一套接线；这类设置写在 `main.ts` 里，测试就测不到。
-- zod 的校验消息用中文：`src/core/validation/zod-locale.ts` 调用 `z.config(z.locales.zhCN())`，这是整个进程的全局设置。`main.ts` 最先导入它，测试由 `vite.config.ts` 的 `test.setupFiles` 导入；新加的入口（如迁移脚本）也要最先导入它。
+- zod 的校验消息用中文：`src/core/validation/zod-locale.ts` 调用 `z.config(z.locales.zhCN())`，这是整个进程的全局设置。`main.ts` 与 `migrate.ts` 最先导入它，测试由 `vite.config.ts` 的 `test.setupFiles` 导入；新加的入口也要最先导入它。
 - 全局的守卫、管道、拦截器与过滤器在模块里用 `APP_GUARD`、`APP_PIPE`、`APP_INTERCEPTOR`、`APP_FILTER` 注册，不用 `app.useGlobal*()`：模块里注册的，测试导入 `AppModule` 时自动带上。
 
 ### 路由
@@ -135,10 +150,44 @@ test/                   请求测试
 - 未捕获的异常与未处理的 Promise 拒绝使进程退出前，`main.ts` 监听的 `uncaughtExceptionMonitor` 先记一条 `fatal` 日志：`context` 为 `Process`，`params.origin` 为 `uncaughtException` 或 `unhandledRejection`，`message` 是错误的消息，错误在 `error` 中；抛出的不是 Error 时，`message` 是抛出的值。它只观察，不改变退出行为：之后 Node.js 照常把错误栈以文本写到标准错误，进程以退出码 1 结束，同一个错误因此输出两份。`main.ts` 中的 `await bootstrap()` 失败（如端口被占用）也这样记录，`origin` 为 `unhandledRejection`。监听在 `main.ts` 自己的代码开始执行时注册，它导入的模块在加载时抛出的错误发生在这之前，没有这条日志，只有 Node.js 的文本错误栈。
 - `pnpm dev` 把应用的标准输出与标准错误一起交给 pino-pretty，按 `.pino-prettyrc.json` 显示为 `[时间] 级别: [context] message`，其余字段缩进列在下面，`pid` 与请求头不显示；不是 JSON 的行（如 Node.js 的错误栈）原样输出。`pnpm start` 不格式化，日志是原始的 JSON。格式化放在开发脚本的管道里，不按环境给 pino 配置 transport，应用在任何环境下的输出都相同。
 
+### 数据库
+
+- 用 Drizzle ORM 与 Nest 官方的 `@nestjs/drizzle` 连接 PostgreSQL，写法同 NestJS 文档的 [Drizzle](https://docs.nestjs.com/data/drizzle)。`app.module.ts` 以 `DrizzleModule.forRootAsync()` 注册，参数由 `src/database/database.config.ts` 的 `createDrizzleOptions()` 生成；模块是全局的，各模块不必导入。注入写 `@InjectDrizzle() private readonly db: Database`，`Database` 是 `src/database/database.ts` 导出的类型，用 `import type` 导入。
+- 驱动是 drizzle-orm 自带的 `drizzle-orm/postgres`，不是 NestJS 文档用的 `pg`（node-postgres）。理由：
+  - 查询的时限到了，它向服务器发取消请求，服务器上的查询随之停止；pg 的 `query_timeout` 只在客户端一侧，服务器上的查询继续执行。
+  - Drizzle 的批量写入、`pipeline`、数据变更捕获等新功能只支持这个驱动。
+  - 驱动随 drizzle-orm 安装，不用另装 `pg` 与 `@types/pg`。
+
+  代价是 Drizzle 把它标为内部包，没有支持承诺，破坏性变更可能不预告：drizzle-orm 写精确版本，升级后运行全部测试，业务代码不直接依赖驱动（见下一条）。注入的 `db.$client` 是 `@nestjs/drizzle` 创建的驱动连接池。
+
+- 业务代码只用 Drizzle 的查询接口，不直接依赖驱动，换驱动时只改 `src/database/`：
+  - `db.$client` 只在 `src/database/` 中使用。
+  - `db.execute()` 返回驱动自己的结果对象，原生 SQL 的列按驱动的规则解码（如 `int8` 是 JS 的 `bigint`）。在调用它的地方把结果转成自己定义的类型，不把它的返回值传出去。
+- `db` 上的单条查询不独占连接：驱动把它交给负载最轻的连接，连接池占满后多个查询排在同一条连接上依次执行。会话级的 `SET` 留在连接上，影响之后用到这条连接的查询；手写的 `BEGIN` 会把排在后面的别的查询也包进事务。这两类语句不要经 `db.execute()` 发送：事务用 `db.transaction()`，只在事务内生效的设置用 `SET LOCAL`。
+- 连接参数由 `connectionConfig()` 取自 `DATABASE_*` 变量，每一项都显式传入：驱动遇到没传的项（以及端口 0 这类假值）会改读 `PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGDATABASE`。会话时区固定为 UTC，不随数据库服务器的设置变化。
+- `DATABASE_SSL` 为 `verify-ca` 或 `verify-full` 时，服务器证书按 Node.js 信任的根证书校验。Node.js 默认只信任自带的根证书，不读操作系统的证书库：数据库的证书由私有 CA 签发时，用 Node.js 的 `NODE_EXTRA_CA_CERTS` 环境变量指定 CA 证书文件；CA 已装进系统证书库（如容器镜像中）时，设置 `NODE_USE_SYSTEM_CA=1`。
+- 建立连接与在连接池中等待空闲连接，各自最多 30 秒，超时报错。连接池最多 10 个连接（驱动的默认值）；空闲 60 秒的连接关闭（驱动默认不关闭）：驱动不开 TCP keepalive，也没有开启它的选项，防火墙或 NAT 悄悄丢掉的空闲连接，取出后要等 TCP 超时才失败。驱动不支持 LISTEN/NOTIFY。连接池在 `onApplicationShutdown()` 中关闭，晚于停机前的等待，见[健康检查与停机](#健康检查与停机)。
+- 表结构写在 `src/database/schema.ts`，用 `drizzle-orm/pg-core` 的 `pgTable()` 定义；表之间的关系写在 `relations.ts`，用 Drizzle 1.0 的 `defineRelations()`，它只影响 `db.query` 的关系查询，外键仍写在表结构中。改动表结构后运行 `pnpm db:generate`，drizzle-kit 对照 `drizzle/` 中的快照生成新的迁移文件，迁移文件与快照一同提交。`drizzle.config.ts` 不写连接参数，drizzle-kit 只用来生成迁移：`drizzle-kit push` 不经迁移文件直接改库，不要用在共享的数据库上。
+- 已执行的迁移文件只增不改，要修正结构就再生成一个迁移：迁移器只按文件名判断哪些迁移已执行，不比对内容，改动不会执行，也不报错，数据库与仓库中的结构从此不一致。
+- 一次执行的全部待执行迁移在同一个事务中，其中一个失败时全部回滚。因此：
+  - `CREATE INDEX CONCURRENTLY` 等不能在事务中执行的语句不写进迁移，在发布流程之外单独执行。
+  - 给已有的枚举加值（`ALTER TYPE … ADD VALUE`）与使用新值分两次发布：新值要等事务提交后才能使用，同一批迁移中使用它，迁移失败，报 `unsafe use of new value`。枚举在同一批迁移中新建时不报错，所以从空库建起的测试数据库发现不了这个问题。
+- 迁移有两个入口，都调用 `src/database/migrations.ts` 的 `runMigrations()`：
+  - 应用启动时，`createDrizzleOptions()` 先执行尚未执行的迁移，再交给模块创建连接池。迁移失败时应用启动失败；迁移期间不监听端口。
+  - `dist/migrate.mjs`（`pnpm db:migrate`）只执行迁移，供发布流程在新版本启动之前单独运行，日志与应用的启动日志一样是 JSON，失败时退出码为 1。
+
+  两者都先在一条专用连接上取 PostgreSQL 的会话级咨询锁，再执行迁移：Drizzle 的迁移器自己不加锁，同时开始的两次迁移会各自执行同一批迁移。有了锁，同一数据库上同时启动的多个实例依次迁移，后执行的发现没有待执行的迁移。锁被占用时一直等待，日志「另一个进程正在迁移，等待它结束」；迁移结束或进程退出时锁随连接释放。NestJS 文档同样在 `forRootAsync()` 的工厂中迁移，并提醒多个实例同时启动的问题，这里用咨询锁解决。
+
+  咨询锁绑定在数据库会话上，迁移要直连数据库，或经会话级的连接池（如 PgBouncer 的 `pool_mode = session`）。经 PgBouncer 的事务级连接池时，加锁与之后的语句可能落在不同的服务器连接上，锁不起作用，锁也可能留在别的连接上不释放。
+
+- 迁移目录 `drizzle/` 按当前工作目录解析：在项目根目录运行两个入口，部署时让 `drizzle/` 位于工作目录下。
+- 启动时迁移的代价：数据库不可用时应用启动失败；应用的数据库账号要有执行迁移的权限；迁移耗时较长时，`startupProbe` 要留够时间，或者在发布流程中先运行 `dist/migrate.mjs`。
+- `/readyz` 检查数据库：`select 1` 在 1 秒内返回为通过，否则返回 503，响应体的 `error.database` 说明原因。1 秒的时限同时设在查询上（驱动的 `timeout`）：到时驱动向服务器发取消请求，服务器上的查询随之停止，连接回到连接池继续使用。网络中断时取消请求也到不了服务器，5 秒后驱动关闭这条连接，卡住的连接不会再被取用，网络恢复后下一次检查用新的连接。连接池的连接都被占用时，检查排队等待空闲连接，1 秒后返回 503，排队最多 30 秒。
+
 ### 健康检查与停机
 
 - `GET /livez` 是存活探针，只反映进程本身，不检查数据库等外部依赖：否则依赖出故障时，Kubernetes 会反复重启所有 Pod。
-- `GET /readyz` 是就绪探针，依赖的检查放在这里，失败时 Pod 暂时不接收流量。目前与 `/livez` 相同。
+- `GET /readyz` 是就绪探针，依赖的检查放在这里，失败时 Pod 暂时不接收流量。它检查数据库，见[数据库](#数据库)。
 - 由 `@nestjs/terminus` 实现，通过时返回 200，失败时与停机前的等待期间返回 503。Kubernetes 只看状态码，配置示例：
 
   ```yaml
@@ -152,7 +201,7 @@ test/                   请求测试
       port: 3000
   ```
 
-  启动较慢时，再用 `/livez` 配置 `startupProbe`，并调大它的 `failureThreshold`。
+  启动较慢时（包括启动时执行的迁移耗时较长），再用 `/livez` 配置 `startupProbe`，并调大它的 `failureThreshold`。
 
 - `main.ts` 调用 `app.enableShutdownHooks(["SIGTERM", "SIGINT"])`，收到这两个信号时执行 `onModuleDestroy()` 等关闭钩子，其他信号按 Node.js 的默认行为结束进程，不执行关闭钩子。不监听 `SIGSEGV` 等崩溃信号：真实崩溃时调用 JS 监听器不安全，进程可能停止响应而不退出，见 Node.js 文档的 [Signal events](https://nodejs.org/api/process.html#signal-events)。
 - 收到 `SIGTERM` 后，Nest 按顺序执行关闭流程，见 NestJS 文档的 [Lifecycle events](https://docs.nestjs.com/fundamentals/lifecycle-events)：
@@ -161,7 +210,7 @@ test/                   请求测试
   3. 关闭 HTTP 服务，等处理中的请求完成；
   4. `onApplicationShutdown()`。
 
-  之后进程以收到的信号结束。收到 `SIGINT` 时不等待，其余步骤相同。请求要用的资源（如数据库连接池）在 `onApplicationShutdown()` 中释放：`onModuleDestroy()` 在等待之前执行，在那里释放时，等待期间的请求会因资源已关闭而失败。
+  之后进程以收到的信号结束。收到 `SIGINT` 时不等待，其余步骤相同。请求要用的资源在 `onApplicationShutdown()` 中释放，`@nestjs/drizzle` 关闭连接池也在这一步：`onModuleDestroy()` 在等待之前执行，在那里释放时，等待期间的请求会因资源已关闭而失败。
 
 - 等待是为了让各层路由先停止把请求转发到本应用：Kubernetes 把 Pod 从 Service 中摘除与发送 `SIGTERM` 同时进行，不保证摘除先完成，见 Kubernetes 文档的 [Pod Termination Flow](https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/#pod-termination-flow)。部署时注意：
   - `terminationGracePeriodSeconds`（默认 30 秒）不少于等待时长与最长请求耗时之和，超过时进程被强制终止，处理中的请求中断。用 `docker stop` 停止时同理，它默认 10 秒后强制终止。
@@ -183,9 +232,9 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 
 ## 测试
 
-- 单元测试命名为 `*.test.ts`，放在被测源码旁边；请求测试放在 `test/`，同样命名为 `*.test.ts`。`pnpm test` 一次运行两者。
+- 单元测试命名为 `*.test.ts`，放在被测源码旁边；请求测试放在 `test/`，同样命名为 `*.test.ts`。`vite.config.ts` 的 `test.projects` 把它们分成两组：`unit` 是 `src/` 中的单元测试，`integration` 是 `test/` 中的请求测试。`pnpm test` 运行两组；`pnpm test --project unit` 只运行单元测试，不需要 Docker。
 - 请求测试就是 Nest 文档所说的端到端测试，不用其中的 `.e2e-spec` 后缀：typescript-starter 用这个后缀把端到端测试分开运行，另有只收集 `*.e2e-spec.ts` 的 `vitest.config.e2e.ts` 与 `test:e2e` 脚本；这里两类测试一起运行，用 `test/` 目录区分。Vitest 默认也不收集 `*.e2e-spec.ts`。
-- 请求测试用 `test/helpers/test-app.ts` 的 `createAppTest()` 创建 `test`，它按选项中的 `environment`（默认为空，不读 `process.env`，与 `main.ts` 同样经 `validateEnv()` 校验）创建应用，`controllers` 中只供测试的控制器一同注册，提供 `app` 与 `logs` 两个夹具。应用与 `main.ts` 走同一套设置，只是不监听端口，用 `app.inject()` 发请求；日志写进 `logs.lines`，每条解析为一个对象，`logs.requestUrls` 列出其中请求日志的 `req.url`：
+- 请求测试用 `test/helpers/test-app.ts` 的 `createAppTest()` 创建 `test`，提供 `app`、`logs` 与 `database` 三个夹具。应用的配置只来自 `database` 夹具与选项中的 `environment`（默认为空），不读 `process.env`，与 `main.ts` 同样经 `validateEnv()` 校验；`controllers` 中只供测试的控制器一同注册。应用与 `main.ts` 走同一套设置，只是不监听端口，用 `app.inject()` 发请求；日志写进 `logs.lines`，每条解析为一个对象，`logs.requestUrls` 列出其中请求日志的 `req.url`：
 
   ```ts
   const test = createAppTest();
@@ -200,6 +249,11 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
   ```
 
 - 每个测试文件只调用一次 `createAppTest()`，文件中的用例共用一个应用，全部结束后关闭；应用初始化失败时也会关闭。nestjs-pino 在模块级只保留一个 pino-http 实例，同一进程里的第二个应用仍把请求日志写进第一个应用的 `logs`；靠 Vitest 默认的按文件隔离，不同文件的应用才不会串用，所以不要设置 `isolate: false`。
+- 请求测试的数据库由 `integration` 组的全局准备 `test/helpers/global-setup.ts` 提供：它用 testcontainers 启动一个 PostgreSQL 18 容器，执行迁移得到模板库 `app_template`。每个测试文件的 `database` 夹具从模板库复制一个新库，值是连接它的 `DATABASE_*` 变量；应用连接这个库，启动时没有待执行的迁移。文件结束时先关闭应用，再删除库。删除不加 `FORCE`：测试打开的连接没有关闭时，删除等待约 5 秒后失败，没关闭的连接由此暴露。
+  - `createAppTest({ template: "template1" })` 改为复制空库，应用启动时从头执行迁移。用例另需一个库时，调用 `test/helpers/test-database.ts` 的 `createTestDatabase()`。
+  - testcontainers 解析出的容器主机是回环地址时（Docker 在本机），PostgreSQL 容器的端口只绑定 127.0.0.1，不向局域网暴露测试库的固定密码。容器关闭了 `fsync` 等持久化设置以加快速度。全部测试结束后容器停止；测试进程异常退出时，由 testcontainers 启动的 Ryuk 容器清理。
+  - 要模拟网络中断，让应用经 `test/helpers/tcp-proxy.ts` 的 TCP 代理连接数据库：`blackhole` 设为 `true` 时数据有去无回，查询既不返回也不报错，见 `test/database-stall.test.ts`。
+- 请求测试需要 Docker。testcontainers 按 `DOCKER_HOST` 等环境变量找到 Docker，并推断测试进程连接容器端口用的主机；推断出的主机连不到容器时，用 `TESTCONTAINERS_HOST_OVERRIDE` 指定，见 testcontainers 文档的 [Configuration](https://node.testcontainers.org/configuration/)。例如 GitLab Runner 把 Docker-in-Docker 服务的 unix 套接字挂载进作业容器时，推断出的主机连不到这个服务，全局准备报 `Failed to connect to Reaper`；把 `TESTCONTAINERS_HOST_OVERRIDE` 设为该服务的别名（如 `docker`）后测试通过。这时主机不是回环地址，容器端口发布在 Docker-in-Docker 服务的网卡上，不在 Runner 主机的网卡上。
 - NestJS 的 `CapturingLogger` 收不到 pino 写出的日志，断言日志用 `logs`。只用 `logs` 的用例也要取 `app` 夹具（如 `{ app: _app, logs }`）：应用初始化之后，`new Logger()` 的日志才写进 `logs`。
 
 ## 工具链约定
@@ -212,6 +266,11 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 - `pnpm-workspace.yaml` 的 `vite@*` 覆盖把所有 `vite` 依赖（包括插件声明的 peer 依赖）解析到 Vite+ 内核 `@voidzero-dev/vite-plus-core`，只保留一份 Vite。去掉它，插件会另装一份上游 Vite，与 `vp` 加载的不是同一个模块实例，跨副本的 `instanceof` 判断会失效。
 - 引入带非可选 `vitest` peer 依赖的包（如 `@vitest/coverage-v8`）或使用浏览器测试模式时，在 `devDependencies` 中声明 `vitest`，并在 `pnpm-workspace.yaml` 的 `overrides` 中加 `vitest@*`，固定为 Vite+ 内置的版本。
 - 不开启 `pack.exports`：它会在构建时改写 `package.json`。
+
+### pnpm 设置
+
+- 依赖的安装脚本只在 `pnpm-workspace.yaml` 的 `allowBuilds` 中列为 `true` 时执行。testcontainers 引入的 `ssh2`、`cpu-features`、`protobufjs` 列为 `false`，理由写在该文件的注释中。新加的依赖带安装脚本、又没有列出时，`pnpm install` 报 `ERR_PNPM_IGNORED_BUILDS` 并失败，查明脚本的作用后在 `allowBuilds` 中加上它。
+- `skills.dirs: []` 不链接依赖附带的 AI 代理 skill（如 drizzle-kit 附带的）：skill 的内容会成为 AI 编程代理的指令，批准一次就对该包以后的所有版本生效。
 
 ### TypeScript
 
@@ -238,3 +297,5 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
   - 如果声明了 `vitest`：`overrides` 中的 `vitest@*` 改为输出中 `vitest` 的版本。
 
   安装后用 `pnpm exec vp toolchain` 核对。`vite-plus` 与 `vite` 别名的版本不匹配时，Vite+ 会在运行 Vite 命令前停止，并提示运行 `vp migrate`。
+
+- **Drizzle：** `drizzle-orm` 与 `drizzle-kit` 一起升级到同一版本：迁移文件由 drizzle-kit 生成，由 drizzle-orm 的迁移器执行。

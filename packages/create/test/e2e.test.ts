@@ -1,17 +1,23 @@
 // 端到端测试：打包生成器，在系统临时目录中经 npm create 与 pnpm create 的实际入口（npm exec、pnpm dlx）运行压缩包，
 // 与这两个命令一样不给命令名，由包管理器按包的 bin 字段找到命令。验证生成的文件与模板一致，再安装依赖并运行项目自己的
-// 命令；nest 项目还要启动构建产物、发送请求。其余用例直接用 node 运行解包后的入口，验证参数、环境与目标目录各种情况下的
-// 退出码、输出和目录的最终状态。
+// 命令；nest 项目还要连接 testcontainers 启动的 PostgreSQL，运行构建产物的迁移入口与应用、发送请求。其余用例直接用 node
+// 运行解包后的入口，验证参数、环境与目标目录各种情况下的退出码、输出和目录的最终状态。
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { getContainerRuntimeClient } from "testcontainers";
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vite-plus/test";
 
 const packageDir = path.resolve(import.meta.dirname, "..");
 const repoRoot = path.resolve(packageDir, "../..");
 const GIT_HINT = 'git init && git add -A && git commit -m "初始化项目"';
+
+// 设为 1 时不用 Docker：nest 项目只跑单元测试，构建产物只做不需要数据库的检查。供没有 Docker 的环境使用，如 GitHub
+// 的 macOS 运行器。不按检测不到 Docker 自动跳过，否则本地没装 Docker 时测试照样全部通过。
+const withoutDocker = process.env.E2E_NO_DOCKER === "1";
 
 let workDir = "";
 let tarball = "";
@@ -116,18 +122,87 @@ function expectSameAsTemplate(projectDir: string, template: string, packageName:
 }
 
 /**
- * 按 package.json 中 start 脚本的参数直接用 node 运行构建产物。经 pnpm 运行时，SIGTERM 发给的是 pnpm，
+ * 按 package.json 中脚本的参数直接用 node 运行构建产物。经 pnpm 运行时，SIGTERM 发给的是 pnpm，
  * 应用能否收到信号、以什么退出码结束都由 pnpm 决定。
  */
-function startArgs(projectDir: string): string[] {
+function scriptArgs(projectDir: string, script: "start" | "db:migrate"): string[] {
   const { scripts } = JSON.parse(
     fs.readFileSync(path.join(projectDir, "package.json"), "utf8"),
   ) as {
-    scripts: { start: string };
+    scripts: Record<typeof script, string>;
   };
-  const [command, ...args] = scripts.start.split(" ");
+  const [command, ...args] = scripts[script].split(" ");
   expect(command).toBe("node");
   return args;
+}
+
+type PortMap = Record<string, { HostIp?: string }[]>;
+
+// 同 templates/nest/test/helpers/global-setup.ts。
+function isPortMap(value: unknown): value is PortMap {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Object.values(value).every(
+      (bindings) =>
+        Array.isArray(bindings) &&
+        bindings.every((binding) => typeof binding === "object" && binding !== null),
+    )
+  );
+}
+
+function isLoopback(host: string): boolean {
+  return host === "localhost" || host === "::1" || host.startsWith("127.");
+}
+
+/**
+ * 经回环地址连接容器时，端口只绑定 127.0.0.1 的 PostgreSQL 容器，原因与写法同
+ * templates/nest/test/helpers/global-setup.ts。
+ */
+class LoopbackPostgreSqlContainer extends PostgreSqlContainer {
+  protected override async beforeContainerCreated(): Promise<void> {
+    const { host } = (await getContainerRuntimeClient()).info.containerRuntime;
+    if (!isLoopback(host)) return;
+    const portBindings: unknown = this.hostConfig.PortBindings;
+    if (!isPortMap(portBindings)) {
+      throw new Error(
+        "testcontainers 写入的端口映射不是 Docker 的 PortMap 结构，无法限定为 127.0.0.1",
+      );
+    }
+    for (const binding of Object.values(portBindings).flat()) {
+      binding.HostIp = "127.0.0.1";
+    }
+  }
+}
+
+/** 在容器中用 psql 执行一条语句，返回去掉首尾空白的输出。 */
+async function psql(
+  container: StartedPostgreSqlContainer,
+  database: string,
+  statement: string,
+): Promise<string> {
+  const result = await container.exec([
+    "psql",
+    "--username",
+    container.getUsername(),
+    "--dbname",
+    database,
+    "--tuples-only",
+    "--no-align",
+    "--command",
+    statement,
+  ]);
+  if (result.exitCode !== 0) {
+    throw new Error(`psql 执行失败：${statement}\n${result.output}`);
+  }
+  return result.stdout.trim();
+}
+
+/** 迁移建立的迁移记录表存在时，迁移已经执行过。 */
+async function migrated(container: StartedPostgreSqlContainer, database: string) {
+  return (
+    (await psql(container, database, "select to_regclass('drizzle.__drizzle_migrations')")) !== ""
+  );
 }
 
 /** 应用的输出逐行解析成 JSON；有一行不是 JSON 就失败，失败信息带上整段输出。 */
@@ -145,13 +220,25 @@ function jsonLines(output: string): Record<string, unknown>[] {
 }
 
 /**
- * nest 项目构建之后：配置无效时启动失败，报错用 zod 的中文消息；从启动到失败，日志都是 JSON。
- * 正常启动后，探针与 /api 下的请求按约定响应、记录请求日志；同一端口上再启动的实例记下 fatal 日志后以退出码 1 结束；
- * 收到 SIGTERM 后先等待，期间照常处理请求，再以同一个信号退出，标准输出全程是 JSON。
- * 应用进程只带用例给出的环境变量，调用方的 `NODE_OPTIONS` 等变量影响不到它。
+ * 启动日志器写到标准错误的日志。标准错误中另有 Node.js 找不到 .env 时的一行提示，不是应用的日志。
+ */
+function stderrLogs(result: RunResult): Record<string, unknown>[] {
+  return jsonLines(result.stderr.replace(".env not found. Continuing without it.\n", ""));
+}
+
+/**
+ * nest 项目构建之后，先做不需要数据库的检查：配置无效时启动失败，报错用 zod 的中文消息；数据库连不上时，迁移
+ * 入口与应用都以退出码 1 结束；从启动到失败，日志都是 JSON。没有 Docker 时到此为止。
+ *
+ * 之后用 testcontainers 启动 PostgreSQL：迁移入口在空库上执行迁移，日志是 JSON。正常启动时应用在另一个空库上
+ * 执行迁移；探针与 /api 下的请求按约定响应、记录请求日志；同一端口上再启动的实例记下 fatal 日志后以退出码 1
+ * 结束；收到 SIGTERM 后先等待，期间照常处理请求，再以同一个信号退出，标准输出全程是 JSON。
+ *
+ * 进程只带用例给出的环境变量，调用方的 `NODE_OPTIONS` 等变量影响不到它。
  */
 async function verifyNestApp(projectDir: string): Promise<void> {
-  const args = startArgs(projectDir);
+  const args = scriptArgs(projectDir, "start");
+  const migrateArgs = scriptArgs(projectDir, "db:migrate");
 
   // LOG_LEVEL 不能设为 fatal，值无效时启动日志器按默认的 log 输出；NEST_LOG_LEVEL 不起作用。
   // 两个都设成 fatal 时，启动日志与配置错误照样输出。
@@ -161,18 +248,74 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   });
   expect(invalid.status, invalid.output).toBe(1);
   // 这时 pino 尚未接管日志，日志由启动日志器输出：普通日志写到标准输出，错误写到标准错误，都是 JSON。
-  // 标准错误中另有 Node.js 找不到 .env 时的一行提示，不是应用的日志。
   expect(jsonLines(invalid.stdout), invalid.output).not.toHaveLength(0);
-  const errors = jsonLines(invalid.stderr.replace(".env not found. Continuing without it.\n", ""));
-  expect(errors, invalid.output).toContainEqual(
+  expect(stderrLogs(invalid), invalid.output).toContainEqual(
     expect.objectContaining({
       level: "error",
       message: expect.stringMatching(/PORT: 无效字符串.*\nLOG_LEVEL: 无效选项/s),
     }),
   );
 
+  // 端口 1 上没有服务，连接立即被拒绝。应用启动时的迁移失败，Nest 记下错误后以退出码 1 结束，不监听端口。
+  const unreachable = {
+    DATABASE_HOST: "127.0.0.1",
+    DATABASE_PORT: "1",
+    DATABASE_USER: "app",
+    DATABASE_PASSWORD: "app",
+    DATABASE_NAME: "app",
+  };
+  const refused = expect.objectContaining({
+    level: "error",
+    error: expect.objectContaining({ code: "ECONNREFUSED" }),
+  });
+  const failedMigration = run(process.execPath, migrateArgs, {
+    cwd: projectDir,
+    env: unreachable,
+  });
+  expect(failedMigration.status, failedMigration.output).toBe(1);
+  expect(stderrLogs(failedMigration), failedMigration.output).toContainEqual(refused);
+  const failedStart = run(process.execPath, args, {
+    cwd: projectDir,
+    env: { PORT: "0", ...unreachable },
+  });
+  expect(failedStart.status, failedStart.output).toBe(1);
+  expect(stderrLogs(failedStart), failedStart.output).toContainEqual(refused);
+  expect(jsonLines(failedStart.stdout), failedStart.output).not.toContainEqual(
+    expect.objectContaining({ message: expect.stringMatching(/^已启动：/) }),
+  );
+
+  if (withoutDocker) return;
+
+  const container = await new LoopbackPostgreSqlContainer("postgres:18-alpine").start();
+  onTestFinished(async () => {
+    await container.stop();
+  });
+  /** 连接容器中 `name` 库的环境变量。`DATABASE_SSL` 不设，用默认值。 */
+  const database = (name: string) => ({
+    DATABASE_HOST: container.getHost(),
+    DATABASE_PORT: String(container.getPort()),
+    DATABASE_USER: container.getUsername(),
+    DATABASE_PASSWORD: container.getPassword(),
+    DATABASE_NAME: name,
+  });
+
+  await psql(container, container.getDatabase(), "create database migrated");
+  const migration = run(process.execPath, migrateArgs, {
+    cwd: projectDir,
+    env: database("migrated"),
+  });
+  expect(migration.status, migration.output).toBe(0);
+  expect(jsonLines(migration.stdout), migration.output).toContainEqual(
+    expect.objectContaining({ level: "log", context: "Migrations" }),
+  );
+  expect(await migrated(container, "migrated")).toBe(true);
+
+  await psql(container, container.getDatabase(), "create database app");
   // PORT=0 由系统分配端口，实际端口取自启动日志。
-  const app = spawn(process.execPath, args, { cwd: projectDir, env: { PORT: "0" } });
+  const app = spawn(process.execPath, args, {
+    cwd: projectDir,
+    env: { PORT: "0", ...database("app") },
+  });
   let exit: { code: number | null; signal: NodeJS.Signals | null } | Error | undefined;
   const closed = new Promise<void>((resolve) => {
     app.once("error", (error) => {
@@ -232,6 +375,11 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   const livez = await get("/livez");
   expect(livez.status).toBe(200);
   await livez.body?.cancel();
+  // 应用创建完成之前已执行迁移。
+  const ready = await get("/readyz");
+  expect(ready.status).toBe(200);
+  expect(await ready.json()).toMatchObject({ info: { database: { status: "up" } } });
+  expect(await migrated(container, "app")).toBe(true);
 
   // 探针不记请求日志，用 /api 下不存在的路径检查追踪 id 与请求日志。日志在响应结束后写出。
   const missing = await get("/api/missing");
@@ -246,7 +394,10 @@ async function verifyNestApp(projectDir: string): Promise<void> {
 
   // 再启动一个实例监听同一端口：listen() 失败使顶层的 await bootstrap() 拒绝，以 unhandledRejection 上报，
   // 进程退出前记一条 fatal 日志。监听改成会接管错误的 uncaughtException 时，进程不再以 1 退出。
-  const occupied = run(process.execPath, args, { cwd: projectDir, env: { PORT: port } });
+  const occupied = run(process.execPath, args, {
+    cwd: projectDir,
+    env: { PORT: port, ...database("app") },
+  });
   expect(occupied.status, occupied.output).toBe(1);
   const fatal = jsonLines(occupied.stdout).find((log) => log.level === "fatal");
   expect(fatal, occupied.output).toMatchObject({
@@ -300,7 +451,8 @@ describe.each([
   {
     entry: "pnpm dlx",
     template: "nest",
-    commands: ["check", "test", "build"],
+    // 请求测试要用 testcontainers 启动数据库，没有 Docker 时只跑单元测试的那一组。
+    commands: ["check", withoutDocker ? "test --project unit" : "test", "build"],
     verify: verifyNestApp,
   },
 ])("经 $entry 生成 $template 项目", ({ entry, template, commands, verify }) => {
@@ -332,7 +484,7 @@ describe.each([
     });
     expect(install.status, install.output).toBe(0);
     for (const command of commands) {
-      const result = run("pnpm", [command], { cwd: projectDir, timeout: 300_000 });
+      const result = run("pnpm", command.split(" "), { cwd: projectDir, timeout: 300_000 });
       expect(result.status, `pnpm ${command}\n${result.output}`).toBe(0);
     }
     await verify?.(projectDir);

@@ -6,3 +6,16 @@ catalog:
 
 overrides:
   vite@*: "catalog:"
+
+# 以下依赖都经 testcontainers 引入，安装脚本不执行：ssh2 尝试编译可选的原生加密模块，失败时改用纯 JS 实现；
+# cpu-features 是 ssh2 的可选原生依赖。两者只在经 SSH 连接 Docker 时使用。protobufjs 的脚本只检查依赖方
+# 声明的版本格式并打印警告。这里拒绝执行，不写版本号：拒绝时不运行它们的任何代码，无须按版本核对；允许执行时才需要按精确版本逐个核对脚本。
+allowBuilds:
+  cpu-features: false
+  protobufjs: false
+  ssh2: false
+
+# 不链接依赖附带的 agent skill（如 drizzle-kit 附带的）：skill 的内容会成为 AI 编程代理的指令，批准一次就对
+# 该包以后的所有版本生效。见 pnpm 文档的 skills.dirs。
+skills:
+  dirs: []

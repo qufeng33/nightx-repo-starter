@@ -35,7 +35,10 @@ jobs:
 
       - run: pnpm check
       # pnpm/setup 只安装 node，端到端测试中的 npm exec 用的是运行器镜像自带的 npm。
+      # GitHub 的 macOS 运行器没有 Docker：端到端测试对 nest 项目只跑单元测试，构建产物只做不需要数据库的检查，见 CONTRIBUTING.md。
       - run: pnpm test
+        env:
+          E2E_NO_DOCKER: ${{ runner.os == 'macOS' && '1' || '' }}
 
   # 检查工作流的安全问题，比如权限过宽、把拉取请求标题这类外部输入直接拼进脚本。
   zizmor:

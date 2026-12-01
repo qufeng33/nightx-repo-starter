@@ -10,7 +10,7 @@ npm create @nightx@latest my-app
 ## 模板
 
 - `monorepo`：pnpm 工作区加 Turborepo，工具链统一使用 Vite+；
-- `nest`：单包的 NestJS 项目，工具链与 monorepo 相同。
+- `nest`：单包的 NestJS 项目，用 Drizzle ORM 连接 PostgreSQL，工具链与 monorepo 相同。
 
 生成的项目是模板的副本，各自的用法见 [`templates/monorepo/README.md`](templates/monorepo/README.md) 与 [`templates/nest/README.md`](templates/nest/README.md)，这两份 README 也会随项目一起生成。
 
