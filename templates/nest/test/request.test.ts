@@ -1,6 +1,6 @@
 import { Controller, Get, Header } from "@nestjs/common";
 import { describe, expect, vi } from "vite-plus/test";
-import { createAppTest } from "./helpers/test-app.ts";
+import { test } from "./helpers/test-app.ts";
 
 // 模板没有业务路由，测试用这个控制器检查全局前缀、请求日志的字段与出错时的日志。
 @Controller("fixture")
@@ -17,7 +17,7 @@ class FixtureController {
   }
 }
 
-const test = createAppTest({ controllers: [FixtureController] });
+test.override("controllers", [FixtureController]);
 
 /** 追踪 id 是 UUID v7。 */
 const TRACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

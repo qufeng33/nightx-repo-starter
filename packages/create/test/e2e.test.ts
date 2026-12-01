@@ -9,7 +9,7 @@ import path from "node:path";
 
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { getContainerRuntimeClient } from "testcontainers";
-import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vite-plus/test";
+import { describe, expect, onTestFinished, test as baseTest, vi } from "vite-plus/test";
 
 const packageDir = path.resolve(import.meta.dirname, "..");
 const repoRoot = path.resolve(packageDir, "../..");
@@ -20,10 +20,6 @@ const TRACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 // 设为 1 时不用 Docker：nest 项目只跑单元测试，构建产物只做不需要数据库的检查。供没有 Docker 的环境使用，如 GitHub
 // 的 macOS 运行器。不按检测不到 Docker 自动跳过，否则本地没装 Docker 时测试照样全部通过。
 const withoutDocker = process.env.E2E_NO_DOCKER === "1";
-
-let workDir = "";
-let tarball = "";
-let bin = "";
 
 // 测试从 pnpm 脚本中启动，pnpm 在环境中加入了小写的 npm_*、pnpm_* 变量（如 npm_config_user_agent、
 // pnpm_config_verify_deps_before_run），它们会改变子进程中 npm 与 pnpm 的行为。去掉它们，保留用户自己的 PNPM_HOME、
@@ -65,20 +61,68 @@ function run(
   };
 }
 
+/** 一次端到端测试共用的打包目录与入口。 */
+interface E2eWorkspace {
+  workDir: string;
+  tarball: string;
+  bin: string;
+}
+
+const test = baseTest.extend("workspace", { scope: "file" }, ({}, { onCleanup }) => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "nightx-create-e2e-"));
+  try {
+    const packed = run("pnpm", ["pack", "--pack-destination", workDir], { cwd: packageDir });
+    if (packed.status !== 0) {
+      throw new Error(`pnpm pack 失败：\n${packed.output}`);
+    }
+    const name = fs.readdirSync(workDir).find((file) => file.endsWith(".tgz"));
+    if (name === undefined) {
+      throw new Error(`pnpm pack 没有在 ${workDir} 生成压缩包`);
+    }
+    const tarball = path.join(workDir, name);
+    const unpacked = run("tar", ["-xzf", tarball, "-C", workDir], { cwd: workDir });
+    if (unpacked.status !== 0) {
+      throw new Error(`解压生成器压缩包失败：\n${unpacked.output}`);
+    }
+    onCleanup(() => fs.rmSync(workDir, { recursive: true, force: true }));
+    return { workDir, tarball, bin: path.join(workDir, "package/dist/create.mjs") };
+  } catch (error) {
+    fs.rmSync(workDir, { recursive: true, force: true });
+    throw error;
+  }
+});
+
 /** 用 node 直接运行解包后的入口，不经包管理器安装，可以控制 PATH。`env` 覆盖 `baseEnv` 中的同名变量。 */
-function create(args: string[], cwd: string, env?: NodeJS.ProcessEnv): RunResult {
-  return run(process.execPath, [bin, ...args], { cwd, env: { ...baseEnv, ...env } });
+function create(
+  workspace: E2eWorkspace,
+  args: string[],
+  cwd: string,
+  env?: NodeJS.ProcessEnv,
+): RunResult {
+  return run(process.execPath, [workspace.bin, ...args], {
+    cwd,
+    env: { ...baseEnv, ...env },
+  });
+}
+
+/** 用改坏的包副本运行生成器。 */
+function createBroken(brokenBin: string, args: string[], cwd: string): RunResult {
+  return run(process.execPath, [brokenBin, ...args], { cwd });
 }
 
 /**
  * 预期内的失败：退出码为 1，原因写在标准错误中，没有调用栈。reason 是应有的原因，
  * 用来排除在别的检查中失败的情况，否则「文件没有改动」之类的断言照样成立。
  */
-function expectFailure(result: RunResult, reason: string): void {
+function expectFailureInTest(result: RunResult, reason: string): void {
   expect(result.status, result.output).toBe(1);
   expect(result.stderr, result.output).toContain(reason);
   expect(result.output).not.toMatch(/^\s+at /m);
 }
+
+// vi.defineHelper 让断言失败指向测试中的调用处。先写函数声明再包装：oxlint 把内联回调中的 expect 误报为独立断言，
+// 见 docs/upstream-issues.md。
+const expectFailure = vi.defineHelper(expectFailureInTest);
 
 /** git ls-files 列出的文件。逐行输出时，git 给非 ASCII 的文件名加引号并转义，所以用 -z 按 NUL 分隔。 */
 function gitFiles(cwd: string, options: string[]): string[] {
@@ -110,18 +154,19 @@ function projectFiles(dir: string): string[] {
 }
 
 /** 模板文件在项目中逐一相同；根 package.json 只有 name 不同。 */
-function expectSameAsTemplate(projectDir: string, template: string, packageName: string): void {
+function expectTemplateFiles(projectDir: string, template: string, packageName: string): void {
   const templateDir = path.join(repoRoot, "templates", template);
   for (const file of templateFiles(templateDir)) {
     const actual = fs.readFileSync(path.join(projectDir, file), "utf8");
     const expected = fs.readFileSync(path.join(templateDir, file), "utf8");
-    if (file === "package.json") {
-      expect(JSON.parse(actual), file).toEqual({ ...JSON.parse(expected), name: packageName });
-    } else {
-      expect(actual, file).toBe(expected);
-    }
+    const actualValue: unknown = file === "package.json" ? JSON.parse(actual) : actual;
+    const expectedValue: unknown =
+      file === "package.json" ? { ...JSON.parse(expected), name: packageName } : expected;
+    expect(actualValue, file).toEqual(expectedValue);
   }
 }
+
+const expectSameAsTemplate = vi.defineHelper(expectTemplateFiles);
 
 /**
  * 按 package.json 中脚本的参数直接用 node 运行构建产物。经 pnpm 运行时，SIGTERM 发给的是 pnpm，
@@ -352,7 +397,9 @@ async function verifyNestApp(projectDir: string): Promise<void> {
           const found = await find();
           if (!found && exit !== undefined) {
             const status =
-              exit instanceof Error ? exit.message : `code ${exit.code}，signal ${exit.signal}`;
+              exit instanceof Error
+                ? exit.message
+                : `code ${String(exit.code)}，signal ${String(exit.signal)}`;
             throw new Error(`应用已退出（${status}）`);
           }
           return found;
@@ -430,25 +477,7 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   expect(() => jsonLines(stdout)).not.toThrow();
 }
 
-beforeAll(() => {
-  workDir = fs.mkdtempSync(path.join(os.tmpdir(), "nightx-create-e2e-"));
-  const packed = run("pnpm", ["pack", "--pack-destination", workDir], { cwd: packageDir });
-  expect(packed.status, packed.output).toBe(0);
-  const name = fs.readdirSync(workDir).find((file) => file.endsWith(".tgz"));
-  if (name === undefined) {
-    throw new Error(`pnpm pack 没有在 ${workDir} 生成压缩包`);
-  }
-  tarball = path.join(workDir, name);
-  const unpacked = run("tar", ["-xzf", tarball, "-C", workDir], { cwd: workDir });
-  expect(unpacked.status, unpacked.output).toBe(0);
-  bin = path.join(workDir, "package/dist/create.mjs");
-});
-
-afterAll(() => {
-  fs.rmSync(workDir, { recursive: true, force: true });
-});
-
-describe.each([
+describe.for([
   { entry: "npm exec", template: "monorepo", commands: ["build", "check", "test"] },
   {
     entry: "pnpm dlx",
@@ -458,7 +487,8 @@ describe.each([
     verify: verifyNestApp,
   },
 ])("经 $entry 生成 $template 项目", ({ entry, template, commands, verify }) => {
-  test("文件与模板一致，安装依赖后项目命令通过", async () => {
+  test("文件与模板一致，安装依赖后项目命令通过", async ({ workspace }) => {
+    const { tarball, workDir } = workspace;
     const cwd = fs.mkdtempSync(path.join(workDir, `${template}-`));
     const args = ["my-app", "--template", template];
     // 两个入口的缓存都放进测试目录，不在用户的 npm、pnpm 缓存中留下条目。npm exec 把路径当作命令，压缩包要写成 file: 包名。
@@ -507,7 +537,8 @@ describe.each([
 });
 
 describe("生成到已有目录", () => {
-  test("加 --overwrite 时清空非空目录，保留 .git", () => {
+  test("加 --overwrite 时清空非空目录，保留 .git", ({ workspace }) => {
+    const { workDir } = workspace;
     const cwd = fs.mkdtempSync(path.join(workDir, "overwrite-"));
     const target = path.join(cwd, "my-app");
     fs.mkdirSync(path.join(target, ".git"), { recursive: true });
@@ -516,7 +547,7 @@ describe("生成到已有目录", () => {
     fs.writeFileSync(path.join(target, "old", "file.txt"), "");
     fs.writeFileSync(path.join(target, "package.json"), "{}");
 
-    const result = create(["my-app", "--template", "nest", "--overwrite"], cwd);
+    const result = create(workspace, ["my-app", "--template", "nest", "--overwrite"], cwd);
     expect(result.status, result.output).toBe(0);
     expect(fs.readFileSync(path.join(target, ".git", "HEAD"), "utf8")).toBe(
       "ref: refs/heads/main\n",
@@ -527,44 +558,48 @@ describe("生成到已有目录", () => {
     expect(result.output).not.toContain(GIT_HINT);
   });
 
-  test("只有 .git 的目录视为空目录，不需要 --overwrite", () => {
+  test("只有 .git 的目录视为空目录，不需要 --overwrite", ({ workspace }) => {
+    const { workDir } = workspace;
     const cwd = fs.mkdtempSync(path.join(workDir, "git-only-"));
     const target = path.join(cwd, "my-app");
     fs.mkdirSync(path.join(target, ".git"), { recursive: true });
 
-    const result = create(["my-app", "--template", "nest"], cwd);
+    const result = create(workspace, ["my-app", "--template", "nest"], cwd);
     expect(result.status, result.output).toBe(0);
     expect(fs.existsSync(path.join(target, ".git"))).toBe(true);
     expect(fs.existsSync(path.join(target, "package.json"))).toBe(true);
   });
 
-  test("位于已有 git 仓库内时不提示 git 初始化", () => {
+  test("位于已有 git 仓库内时不提示 git 初始化", ({ workspace }) => {
+    const { workDir } = workspace;
     const cwd = fs.mkdtempSync(path.join(workDir, "inside-repo-"));
     expect(run("git", ["init"], { cwd }).status).toBe(0);
 
-    const result = create(["my-app", "--template", "nest"], cwd);
+    const result = create(workspace, ["my-app", "--template", "nest"], cwd);
     expect(result.status, result.output).toBe(0);
     expect(result.output).not.toContain(GIT_HINT);
   });
 
-  test("项目目录是指向非空目录的符号链接时，加 --overwrite 生成到它指向的目录", () => {
+  test("项目目录是指向非空目录的符号链接时，加 --overwrite 生成到它指向的目录", ({ workspace }) => {
+    const { workDir } = workspace;
     const cwd = fs.mkdtempSync(path.join(workDir, "symlink-"));
     const real = path.join(cwd, "real");
     fs.mkdirSync(real);
     fs.writeFileSync(path.join(real, "old.txt"), "");
     fs.symlinkSync("real", path.join(cwd, "my-app"));
 
-    const result = create(["my-app", "--template", "nest", "--overwrite"], cwd);
+    const result = create(workspace, ["my-app", "--template", "nest", "--overwrite"], cwd);
     expect(result.status, result.output).toBe(0);
     expect(fs.lstatSync(path.join(cwd, "my-app")).isSymbolicLink()).toBe(true);
     expect(projectFiles(real)).toEqual(templateFiles(path.join(repoRoot, "templates", "nest")));
     expectSameAsTemplate(real, "nest", "my-app");
   });
 
-  test("目录名不能用作包名时，非交互环境中自动转换包名", () => {
+  test("目录名不能用作包名时，非交互环境中自动转换包名", ({ workspace }) => {
+    const { workDir } = workspace;
     const cwd = fs.mkdtempSync(path.join(workDir, "package-name-"));
     // 以 - 开头的目录名放在 -- 之后，否则会被当作选项。
-    const result = create(["--template", "nest", "--", "-My App"], cwd);
+    const result = create(workspace, ["--template", "nest", "--", "-My App"], cwd);
     expect(result.status, result.output).toBe(0);
     expectSameAsTemplate(path.join(cwd, "-My App"), "nest", "my-app");
     // 下一步里的 cd 命令可以直接复制运行：带空格的路径加引号，以 - 开头的路径加 ./。
@@ -573,7 +608,7 @@ describe("生成到已有目录", () => {
 });
 
 describe("参数、环境或目标目录不满足要求时退出，不改动文件", () => {
-  test.each([
+  test.for([
     { name: "模板名无效", args: ["my-app", "--template", "unknown"], reason: "「unknown」" },
     { name: "非交互环境缺少 --template", args: ["my-app"], reason: "缺少 --template" },
     { name: "非交互环境缺少项目目录", args: ["--template", "nest"], reason: "缺少项目目录" },
@@ -599,103 +634,116 @@ describe("参数、环境或目标目录不满足要求时退出，不改动文�
       args: ["node_modules", "--template", "nest"],
       reason: "「node_modules」",
     },
-  ])("$name", ({ args, reason }) => {
-    const cwd = fs.mkdtempSync(path.join(workDir, "args-"));
-    expectFailure(create(args, cwd), reason);
+  ])("参数：$name", ({ args, reason }, { workspace }) => {
+    const cwd = fs.mkdtempSync(path.join(workspace.workDir, "args-"));
+    expectFailure(create(workspace, args, cwd), reason);
     expect(fs.readdirSync(cwd)).toEqual([]);
   });
 
-  test.each(["file", "file/my-app"])("目标路径 %s 经过已有的文件", (target) => {
-    const cwd = fs.mkdtempSync(path.join(workDir, "file-"));
+  test.for(["file", "file/my-app"])("目标路径 %s 经过已有的文件", (target, { workspace }) => {
+    const cwd = fs.mkdtempSync(path.join(workspace.workDir, "file-"));
     fs.writeFileSync(path.join(cwd, "file"), "keep");
-    expectFailure(create([target, "--template", "nest"], cwd), "「file」已存在");
+    expectFailure(create(workspace, [target, "--template", "nest"], cwd), "「file」已存在");
     expect(fs.readdirSync(cwd)).toEqual(["file"]);
     expect(fs.readFileSync(path.join(cwd, "file"), "utf8")).toBe("keep");
   });
 
-  test.each(["link", "link/my-app"])("目标路径 %s 经过失效的符号链接", (target) => {
-    const cwd = fs.mkdtempSync(path.join(workDir, "dangling-"));
+  test.for(["link", "link/my-app"])("目标路径 %s 经过失效的符号链接", (target, { workspace }) => {
+    const cwd = fs.mkdtempSync(path.join(workspace.workDir, "dangling-"));
     fs.symlinkSync("missing", path.join(cwd, "link"));
-    expectFailure(create([target, "--template", "nest"], cwd), "「link」是失效的符号链接");
+    expectFailure(
+      create(workspace, [target, "--template", "nest"], cwd),
+      "「link」是失效的符号链接",
+    );
     expect(fs.readdirSync(cwd)).toEqual(["link"]);
     expect(fs.readlinkSync(path.join(cwd, "link"))).toBe("missing");
   });
 
-  test("目标目录不为空且没有 --overwrite", () => {
-    const cwd = fs.mkdtempSync(path.join(workDir, "non-empty-"));
+  test("目标目录不为空且没有 --overwrite", ({ workspace }) => {
+    const cwd = fs.mkdtempSync(path.join(workspace.workDir, "non-empty-"));
     fs.mkdirSync(path.join(cwd, "my-app"));
     fs.writeFileSync(path.join(cwd, "my-app", "keep.txt"), "");
-    expectFailure(create(["my-app", "--template", "nest"], cwd), "不为空");
+    expectFailure(create(workspace, ["my-app", "--template", "nest"], cwd), "不为空");
     expect(fs.readdirSync(path.join(cwd, "my-app"))).toEqual(["keep.txt"]);
   });
 
-  test("目标目录包含当前目录，即使加了 --overwrite", () => {
-    const outer = fs.mkdtempSync(path.join(workDir, "ancestor-"));
+  test("目标目录包含当前目录，即使加了 --overwrite", ({ workspace }) => {
+    const outer = fs.mkdtempSync(path.join(workspace.workDir, "ancestor-"));
     const cwd = path.join(outer, "inner");
     fs.mkdirSync(cwd);
-    expectFailure(create(["..", "--template", "nest", "--overwrite"], cwd), "包含当前目录");
+    expectFailure(
+      create(workspace, ["..", "--template", "nest", "--overwrite"], cwd),
+      "包含当前目录",
+    );
     expect(fs.readdirSync(outer)).toEqual(["inner"]);
   });
 
-  test.each([
+  test.for<{ name: string; scripts: Record<string, string>; reason: string }>([
     { name: "找不到 pnpm", scripts: {}, reason: "没有可用的 pnpm" },
     {
       name: "pnpm 低于 12",
       scripts: { pnpm: "#!/bin/sh\necho 11.28.6\n" },
       reason: "当前 pnpm 是 11.28.6",
     },
-  ])("$name", ({ scripts, reason }) => {
-    const cwd = fs.mkdtempSync(path.join(workDir, "pnpm-"));
-    const pathDir = fs.mkdtempSync(path.join(workDir, "bin-"));
+  ])("pnpm：$name", ({ scripts, reason }, { workspace }) => {
+    const cwd = fs.mkdtempSync(path.join(workspace.workDir, "pnpm-"));
+    const pathDir = fs.mkdtempSync(path.join(workspace.workDir, "bin-"));
     for (const [name, content] of Object.entries(scripts)) {
       fs.writeFileSync(path.join(pathDir, name), content, { mode: 0o755 });
     }
-    expectFailure(create(["my-app", "--template", "nest"], cwd, { PATH: pathDir }), reason);
+    expectFailure(
+      create(workspace, ["my-app", "--template", "nest"], cwd, { PATH: pathDir }),
+      reason,
+    );
     expect(fs.readdirSync(cwd)).toEqual([]);
   });
 
   // spawnSync 没有给子进程输入，子进程的标准输入一开始就结束了。
-  test("提问时输入结束，按取消退出", () => {
-    const cwd = fs.mkdtempSync(path.join(workDir, "input-ended-"));
-    expectFailure(create(["--interactive"], cwd), "已取消");
+  test("提问时输入结束，按取消退出", ({ workspace }) => {
+    const cwd = fs.mkdtempSync(path.join(workspace.workDir, "input-ended-"));
+    expectFailure(create(workspace, ["--interactive"], cwd), "已取消");
     expect(fs.readdirSync(cwd)).toEqual([]);
   });
 
-  test("确认是否清空时输入结束，不删除文件", () => {
-    const cwd = fs.mkdtempSync(path.join(workDir, "input-ended-"));
+  test("确认是否清空时输入结束，不删除文件", ({ workspace }) => {
+    const cwd = fs.mkdtempSync(path.join(workspace.workDir, "input-ended-"));
     fs.mkdirSync(path.join(cwd, "my-app"));
     fs.writeFileSync(path.join(cwd, "my-app", "keep.txt"), "");
-    expectFailure(create(["my-app", "--template", "nest", "--interactive"], cwd), "已取消");
+    expectFailure(
+      create(workspace, ["my-app", "--template", "nest", "--interactive"], cwd),
+      "已取消",
+    );
     expect(fs.readdirSync(path.join(cwd, "my-app"))).toEqual(["keep.txt"]);
   });
 });
 
-describe("写入失败时删除本次写入的文件", () => {
+const brokenTest = test.extend("brokenBin", { scope: "file" }, ({ workspace }) => {
   // 改坏包副本中 nest 模板的 package.json，生成在复制完模板之后失败。
-  let brokenBin = "";
-  beforeAll(() => {
-    const brokenDir = path.join(workDir, "broken-package");
-    fs.cpSync(path.join(workDir, "package"), brokenDir, { recursive: true });
-    fs.writeFileSync(path.join(brokenDir, "dist", "templates", "nest", "package.json"), "{");
-    brokenBin = path.join(brokenDir, "dist", "create.mjs");
-  });
+  const brokenDir = path.join(workspace.workDir, "broken-package");
+  fs.cpSync(path.join(workspace.workDir, "package"), brokenDir, { recursive: true });
+  fs.writeFileSync(path.join(brokenDir, "dist", "templates", "nest", "package.json"), "{");
+  return path.join(brokenDir, "dist", "create.mjs");
+});
 
-  function createBroken(args: string[], cwd: string): RunResult {
-    return run(process.execPath, [brokenBin, ...args], { cwd });
-  }
-
-  test("项目目录及其上级目录是新建的", () => {
-    const cwd = fs.mkdtempSync(path.join(workDir, "rollback-"));
-    expectFailure(createBroken(["a/b/my-app", "--template", "nest"], cwd), "已删除本次写入的文件");
+describe("写入失败时删除本次写入的文件", () => {
+  brokenTest("项目目录及其上级目录是新建的", ({ workspace, brokenBin }) => {
+    const cwd = fs.mkdtempSync(path.join(workspace.workDir, "rollback-"));
+    expectFailure(
+      createBroken(brokenBin, ["a/b/my-app", "--template", "nest"], cwd),
+      "已删除本次写入的文件",
+    );
     expect(fs.readdirSync(cwd)).toEqual([]);
   });
 
-  test("项目目录原本只有 .git", () => {
-    const cwd = fs.mkdtempSync(path.join(workDir, "rollback-"));
+  brokenTest("项目目录原本只有 .git", ({ workspace, brokenBin }) => {
+    const cwd = fs.mkdtempSync(path.join(workspace.workDir, "rollback-"));
     const target = path.join(cwd, "my-app");
     fs.mkdirSync(path.join(target, ".git"), { recursive: true });
     fs.writeFileSync(path.join(target, ".git", "HEAD"), "ref: refs/heads/main\n");
-    expectFailure(createBroken(["my-app", "--template", "nest"], cwd), "已删除本次写入的文件");
+    expectFailure(
+      createBroken(brokenBin, ["my-app", "--template", "nest"], cwd),
+      "已删除本次写入的文件",
+    );
     expect(fs.readdirSync(target)).toEqual([".git"]);
     expect(fs.readFileSync(path.join(target, ".git", "HEAD"), "utf8")).toBe(
       "ref: refs/heads/main\n",
@@ -703,14 +751,14 @@ describe("写入失败时删除本次写入的文件", () => {
   });
 });
 
-test("压缩包附带生成器与被打包依赖的许可证", () => {
+test("压缩包附带生成器与被打包依赖的许可证", ({ workspace }) => {
   // 包目录的 LICENSE 另外写明模板文件以 CC0 1.0 发布。包目录没有许可证文件时，
   // pnpm 打包时改放工作区根目录只含 MIT 的 LICENSE。
-  expect(fs.readFileSync(path.join(workDir, "package", "LICENSE"), "utf8")).toBe(
+  expect(fs.readFileSync(path.join(workspace.workDir, "package", "LICENSE"), "utf8")).toBe(
     fs.readFileSync(path.join(packageDir, "LICENSE"), "utf8"),
   );
   const licenses = fs.readFileSync(
-    path.join(workDir, "package", "dist", "THIRD-PARTY-LICENSES.md"),
+    path.join(workspace.workDir, "package", "dist", "THIRD-PARTY-LICENSES.md"),
     "utf8",
   );
   // 生成器直接导入的依赖。

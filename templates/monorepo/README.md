@@ -58,8 +58,17 @@ vite.config.ts          全仓共用的格式化、lint 与类型检查配置
 - `pnpm-workspace.yaml` 的 `vite@*` 覆盖把所有 `vite` 依赖（包括插件声明的 peer 依赖）解析到 Vite+ 内核 `@voidzero-dev/vite-plus-core`，全仓只保留一份 Vite。去掉它，插件会另装一份上游 Vite，与 `vp` 加载的不是同一个模块实例，跨副本的 `instanceof` 判断会失效。
 - 引入带非可选 `vitest` peer 依赖的包（如 `@vitest/coverage-v8`）或使用浏览器测试模式时，在该包声明 `vitest`，并在 `pnpm-workspace.yaml` 的 `overrides` 中加 `vitest@*`，固定为 Vite+ 内置的版本。
 - lint、格式化与类型检查只在根 `vite.config.ts` 中配置。包级差异写进根配置的 `lint.overrides` 或 `fmt.overrides`。
+- oxlint 的正确性类规则设为错误：它们默认只报警告，`vp check` 遇到警告照样以 0 退出。另外开启 ESLint 与 import 插件的 recommended、typescript-eslint 的 `strict-type-checked` 与 `stylistic-type-checked` 中不属于正确性类的规则；不开 oxlint 中属于 nursery 类的规则，它们不受语义化版本约束。与预设不同的选项及原因写在根 `vite.config.ts` 的注释中。
+- 测试文件不查 `typescript/no-unsafe-assignment`：Vitest 的非对称匹配器（如 `expect.any()`、`expect.objectContaining()`）返回 `any`，用作对象属性值时触发这条规则。
 - 包内的 `vite.config.ts` 只放该包的 dev、build、test、pack 与框架插件配置。
 - 不开启 `pack.exports`：它会在构建时改写 `package.json`。
+
+### 测试
+
+- 测试文件命名为 `*.test.ts` 或 `*.test.tsx`，放在所属包中；包脚本写 `vp test`，根目录的 `pnpm test` 经 turbo 运行各包的测试。
+- 包加测试时，在该包 `vite.config.ts` 的 `test` 中设置 `expect: { requireAssertions: true }` 与 `allowOnly: false`：没有执行任何 `expect` 的用例失败，`node:assert` 的断言不计入；`.only` 在本地与 CI 都报错。
+- 夹具用 `vite-plus/test` 中 `test.extend()` 的构建器写法，类型由夹具的返回值推断。文件或工作进程共享的资源设 `scope: "file"` 或 `scope: "worker"`，在 `onCleanup()` 中释放；多个资源拆成多个夹具，Vitest 按依赖的逆序清理。文件与工作进程作用域的夹具只能在模块顶层用 `test.override()` 覆盖，不能在 `describe` 中覆盖。
+- 根 `vite.config.ts` 对 `**/*.test.{ts,tsx}` 开启 oxlint 的 Vitest 插件。插件能识别直接从 `vite-plus/test` 导入的 `test`，以及同一文件内 `extend()` 得到的 `test`。测试从本地模块导入扩展后的 `test` 时，插件不能跨模块追踪，会把其中的 `expect` 误报为 `no-standalone-expect`，聚焦、禁用、重复标题与无断言也查不出；把这些文件加进该覆盖项的 `excludeFiles`，`.only` 与无断言由上面两项运行时检查拦住。
 
 ### TypeScript
 
@@ -69,6 +78,7 @@ vite.config.ts          全仓共用的格式化、lint 与类型检查配置
 - 各包的 `tsconfig.json` 继承 `@repo/typescript-config/base.json`，并在 `devDependencies` 中写 `"@repo/typescript-config": "workspace:*"`。turbo 依据这条包间依赖，把共享配置计入各包的缓存哈希。
 - `base.json` 只放与运行环境无关的严格选项。`module`、`moduleResolution`、`lib`、`types`、`jsx` 由各包按运行环境设置。
 - `verbatimModuleSyntax` 已开启：只作类型使用的导入必须写成 `import type`。
+- `erasableSyntaxOnly` 已开启：不能写枚举、带运行时代码的命名空间与构造函数参数属性这类需要转换才能运行的 TypeScript 语法，源码去掉类型标注就是可运行的 JavaScript。NestJS 应用按 Nest 文档在构造函数参数上写 `private readonly` 注入依赖，在该应用的 `tsconfig.json` 中设为 `false`。
 - `skipLibCheck` 保持为 `true`，与 NestJS 官方的 typescript-starter 相同：不检查依赖自带的声明文件，依赖声明中的类型错误不会挡住本项目的类型检查。
 - 用 `vp pack` 输出类型声明（`.d.mts`）的库，要在 `tsconfig.json` 中开启 `declaration` 与 `isolatedDeclarations`，并为所有导出写明类型：没有 `typescript` 包，声明由 Oxc 逐个文件生成。
 - 不使用 TypeScript 7 已移除的选项，如 `baseUrl`、`moduleResolution: node10`。

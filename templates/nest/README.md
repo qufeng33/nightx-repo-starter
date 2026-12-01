@@ -146,7 +146,7 @@ test/                   请求测试
 - 每条日志的顶层带当前上下文的追踪 id（字段 `traceId`）与 `clientIp`；上下文之外的日志（如启动日志）没有这两个字段。
 - `/api` 下的请求结束时记一条请求日志（请求体无法解析的除外，见下文），带请求、响应与响应时间；5xx 与出错的请求记为 `error` 级别，错误在 pino-http 默认的 `err` 中，5xx 时它只是 pino-http 按状态码生成的错误。处理请求时抛出的错误不是 `HttpException` 时，Nest 的 `ExceptionsHandler` 另记一条日志，错误栈在它的 `error` 中，与请求日志的 `traceId` 相同。pino-http 由模块注册，只处理 `/api` 下的请求与两个探针，其他路径不经过它；是否记录在请求进入时按有没有上下文决定，探针没有上下文，不记。
 - 客户端在响应结束前断开时，请求日志的消息是 `request aborted`，顶层没有 `traceId` 与 `clientIp`：pino-http 在连接关闭的回调中写这条日志，那里已不在请求的上下文中。追踪 id 仍在 `req.id` 中。
-- 请求日志的 `req` 只有 `id`（追踪 id）、`method`、`url` 与 `headers` 中的 `user-agent`，`res` 只有 `statusCode`。pino-http 之后执行的代码写的日志（如 controller 中 `Logger` 的日志）也带同样的 `req`，在它之前执行的上下文中间件与请求体解析器不带。其余请求头与响应头都不记，包括 `Authorization`、`Cookie`、`Set-Cookie` 与以后新增的凭据头。`url` 带查询字符串，凭据不要放在查询参数里。要多记字段，改 `src/core/logging/logging.config.ts` 的 `requestLogSerializers`。
+- 请求日志的 `req` 只有 `id`（追踪 id）、`method`、`url` 与 `headers` 中的 `user-agent`，`res` 只有 `statusCode`。处理请求期间写的其他日志（如 controller 中 `Logger` 的日志）也带同样的 `req`。其余请求头与响应头都不记，包括 `Authorization`、`Cookie`、`Set-Cookie` 与以后新增的凭据头。`url` 带查询字符串，凭据不要放在查询参数里。要多记字段，改 `src/core/logging/logging.config.ts` 的 `requestLogSerializers`。
 - 探针检查失败时，terminus 另记一条 `error` 级别、消息以 `Health Check has failed!` 开头的日志，不带追踪 id。
 - 请求体无法解析（如 JSON 无效）的请求没有请求日志：pino-http 由模块注册，在请求体解析器之后执行。这类请求的响应仍带 `X-Trace-Id`。
 - 未捕获的异常与未处理的 Promise 拒绝使进程退出前，`main.ts` 监听的 `uncaughtExceptionMonitor` 先记一条 `fatal` 日志：`context` 为 `Process`，`params.origin` 为 `uncaughtException` 或 `unhandledRejection`，`message` 是错误的消息，错误在 `error` 中；抛出的不是 Error 时，`message` 是抛出的值。它只观察，不改变退出行为：之后 Node.js 照常把错误栈以文本写到标准错误，进程以退出码 1 结束，同一个错误因此输出两份。`main.ts` 中的 `await bootstrap()` 失败（如端口被占用）也这样记录，`origin` 为 `unhandledRejection`。监听在 `main.ts` 自己的代码开始执行时注册，它导入的模块在加载时抛出的错误发生在这之前，没有这条日志，只有 Node.js 的文本错误栈。
@@ -235,11 +235,16 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 ## 测试
 
 - 单元测试命名为 `*.test.ts`，放在被测源码旁边；请求测试放在 `test/`，同样命名为 `*.test.ts`。`vite.config.ts` 的 `test.projects` 把它们分成两组：`unit` 是 `src/` 中的单元测试，`integration` 是 `test/` 中的请求测试。`pnpm test` 运行两组；`pnpm test --project unit` 只运行单元测试，不需要 Docker。
+- `unit` 与 `integration` 两组继承 `vite.config.ts` 中 `test` 的设置，如 `setupFiles` 与下一条的两项检查：Vitest 5 的内联项目默认继承，不写 `extends: true`。
+- `test.expect.requireAssertions` 让没有执行任何 `expect` 的用例失败，`node:assert` 的断言不计入；`test.allowOnly: false` 让 `.only` 在本地与 CI 都报错。
 - 请求测试就是 Nest 文档所说的端到端测试，不用其中的 `.e2e-spec` 后缀：typescript-starter 用这个后缀把端到端测试分开运行，另有只收集 `*.e2e-spec.ts` 的 `vitest.config.e2e.ts` 与 `test:e2e` 脚本；这里两类测试一起运行，用 `test/` 目录区分。Vitest 默认也不收集 `*.e2e-spec.ts`。
-- 请求测试用 `test/helpers/test-app.ts` 的 `createAppTest()` 创建 `test`，提供 `app`、`logs` 与 `database` 三个夹具。应用的配置只来自 `database` 夹具与选项中的 `environment`（默认为空），不读 `process.env`，与 `main.ts` 同样经 `validateEnv()` 校验；`controllers` 中只供测试的控制器一同注册。应用与 `main.ts` 走同一套设置，只是不监听端口，用 `app.inject()` 发请求；日志写进 `logs.lines`，每条解析为一个对象，`logs.requestUrls` 列出其中出现的 `req.url`：
+- 请求测试从 `test/helpers/test-app.ts` 导入用 `test.extend()` 构建的 `test`，夹具都是文件作用域：`app`、`logs` 与 `database`，以及各文件可以覆盖的 `environment`、`controllers` 与 `template`。应用的配置只来自 `database` 与 `environment`（默认为空），不读 `process.env`，与 `main.ts` 同样经 `validateEnv()` 校验；`controllers` 中只供测试的控制器一同注册。应用与 `main.ts` 走同一套设置，只是不监听端口，用 `app.inject()` 发请求；日志写进 `logs.lines`，每条解析为一个对象，`logs.requestUrls` 列出其中出现的 `req.url`：
 
   ```ts
-  const test = createAppTest();
+  import { expect } from "vite-plus/test";
+  import { test } from "./helpers/test-app.ts";
+
+  test.override("environment", { LOG_LEVEL: "debug" });
 
   test("请求 /api/missing 记录请求日志", async ({ app, logs }) => {
     const response = await app.inject({ method: "GET", url: "/api/missing" });
@@ -250,11 +255,14 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
   });
   ```
 
-- 每个测试文件只调用一次 `createAppTest()`，文件中的用例共用一个应用，全部结束后关闭；应用初始化失败时也会关闭。nestjs-pino 在模块级只保留一个 pino-http 实例，同一进程里的第二个应用仍把请求日志写进第一个应用的 `logs`；靠 Vitest 默认的按文件隔离，不同文件的应用才不会串用，所以不要设置 `isolate: false`。
+- 测试文件在模块顶层用 `test.override()` 改 `environment`、`controllers` 或 `template`；Vitest 不允许在 `describe` 中覆盖文件作用域的夹具。文件另需文件作用域的资源时，在模块顶层基于导入的 `test` 再 `extend()`，如 `database-stall.test.ts` 的 TCP 代理。分组用 `vite-plus/test` 的 `describe`，参数化用 `test.for`，它同时提供参数与夹具。
+- 文件中的用例共用一个应用与一个数据库，全部结束后按夹具依赖的逆序清理：先关闭应用，再删除数据库。应用设置或初始化失败时，`app` 夹具先关闭应用再抛出错误：夹具抛错时 Vitest 不执行它登记的 `onCleanup()`。
+- 每个文件只有一个应用：nestjs-pino 在模块级只保留一个 pino-http 实例，同一进程里的第二个应用仍把请求日志写进第一个应用的 `logs`；靠 Vitest 默认的按文件隔离，不同文件的应用才不会串用，所以不要设置 `isolate: false`。
+- oxlint 的 Vitest 插件只对 `src/**/*.test.ts` 开启。单元测试直接从 `vite-plus/test` 导入 `test`，插件能识别其中的测试调用；请求测试从 `test/helpers/test-app.ts` 导入扩展后的 `test`，插件不能跨模块追踪，开启后会把用例中的 `expect` 误报为 `no-standalone-expect`，聚焦、禁用、重复标题与无断言也查不出。`test/` 中的 `.only` 与没有断言的用例由上面两项运行时检查拦住。
 - 请求测试的数据库由 `integration` 组的全局准备 `test/helpers/global-setup.ts` 提供：它用 testcontainers 启动一个 PostgreSQL 18 容器，执行迁移得到模板库 `app_template`。每个测试文件的 `database` 夹具从模板库复制一个新库，值是连接它的 `DATABASE_*` 变量；应用连接这个库，启动时没有待执行的迁移。文件结束时先关闭应用，再删除库。删除不加 `FORCE`：测试打开的连接没有关闭时，删除等待约 5 秒后失败，没关闭的连接由此暴露。
-  - `createAppTest({ template: "template1" })` 改为复制空库，应用启动时从头执行迁移。用例另需一个库时，调用 `test/helpers/test-database.ts` 的 `createTestDatabase()`。
+  - 在模块顶层写 `test.override("template", "template1")` 时复制空库，应用启动时从头执行迁移，见 `migrations.test.ts`。用例另需一个库时，调用 `test/helpers/test-database.ts` 的 `createTestDatabase()`。
   - testcontainers 解析出的容器主机是回环地址时（Docker 在本机），PostgreSQL 容器的端口只绑定 127.0.0.1，不向局域网暴露测试库的固定密码。容器关闭了 `fsync` 等持久化设置以加快速度。全部测试结束后容器停止；测试进程异常退出时，由 testcontainers 启动的 Ryuk 容器清理。
-  - 要模拟网络中断，让应用经 `test/helpers/tcp-proxy.ts` 的 TCP 代理连接数据库：`blackhole` 设为 `true` 时数据有去无回，查询既不返回也不报错，见 `test/database-stall.test.ts`。
+  - 要模拟网络中断，让应用经 `test/helpers/tcp-proxy.ts` 的 TCP 代理连接数据库：`blackhole` 设为 `true` 时数据有去无回，查询既不返回也不报错。`database-stall.test.ts` 在模块顶层扩展文件作用域的 `proxy` 夹具，再用它的端口覆盖 `environment`。
 - 请求测试需要 Docker。testcontainers 按 `DOCKER_HOST` 等环境变量找到 Docker，并推断测试进程连接容器端口用的主机；推断出的主机连不到容器时，用 `TESTCONTAINERS_HOST_OVERRIDE` 指定，见 testcontainers 文档的 [Configuration](https://node.testcontainers.org/configuration/)。例如 GitLab Runner 把 Docker-in-Docker 服务的 unix 套接字挂载进作业容器时，推断出的主机连不到这个服务，全局准备报 `Failed to connect to Reaper`；把 `TESTCONTAINERS_HOST_OVERRIDE` 设为该服务的别名（如 `docker`）后测试通过。这时主机不是回环地址，容器端口发布在 Docker-in-Docker 服务的网卡上，不在 Runner 主机的网卡上。
 - NestJS 的 `CapturingLogger` 收不到 pino 写出的日志，断言日志用 `logs`。只用 `logs` 的用例也要取 `app` 夹具（如 `{ app: _app, logs }`）：应用初始化之后，`new Logger()` 的日志才写进 `logs`。
 
@@ -280,9 +288,10 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 - 另装与 Vite+ 内置版本相同的 `tsrs`，供编辑器语言服务使用，路径为 `node_modules/tsrs/tsdk`。
 - 不安装 `typescript` 包：类型检查与编辑器语言服务都由 tsrs 提供。不使用 Nest CLI。
 - `verbatimModuleSyntax` 已开启：只作类型使用的导入必须写成 `import type`。
-- 相对导入写源文件的真实后缀 `.ts`（`allowImportingTsExtensions`），与 Node.js 直接运行 TypeScript 时的要求一致；导入 `.ts` 文件时省略后缀或写成 `.js`，oxlint 的 `import/extensions` 报错。
+- 相对导入写源文件的真实后缀 `.ts`（`allowImportingTsExtensions`），与 Node.js 直接运行 TypeScript 时的要求一致；oxlint 的 `import/extensions` 报错拦截其他写法。
 - NestJS 使用旧式的实验装饰器：TC39 标准装饰器不支持参数装饰器，`@Inject()`、`@Body()` 都写不出来。所以开启 `experimentalDecorators` 与 `emitDecoratorMetadata`，后者生成依赖注入所需的参数类型元数据，关闭后注入的服务是 `undefined`。`reflect-metadata` 由 `@nestjs/core` 导入，入口不必再导入。
-- oxlint 另外开启 `typescript/no-floating-promises`，拦住漏写的 `await`。
+- oxlint 的正确性类规则设为错误：它们默认只报警告，`vp check` 遇到警告照样以 0 退出。另外开启 ESLint 与 import 插件的 recommended、typescript-eslint 的 `strict-type-checked` 与 `stylistic-type-checked` 中不属于正确性类的规则；不开 oxlint 中属于 nursery 类的规则，它们不受语义化版本约束。与预设不同的选项及原因写在 `vite.config.ts` 的注释中。
+- 测试文件不查 `typescript/no-unsafe-assignment`：Vitest 的非对称匹配器（如 `expect.any()`、`expect.objectContaining()`）返回 `any`，用作对象属性值时触发这条规则。
 - `skipLibCheck` 保持为 `true`，与 NestJS 官方的 typescript-starter 相同：不检查依赖自带的声明文件，依赖声明中的类型错误不会挡住本项目的类型检查。
 - 不使用 TypeScript 7 已移除的选项，如 `baseUrl`、`moduleResolution: node10`。
 
