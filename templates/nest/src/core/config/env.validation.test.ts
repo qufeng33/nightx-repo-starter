@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
+
 import { envSchema, validateEnv } from "./env.validation.ts";
 
 // 没有默认值的变量。

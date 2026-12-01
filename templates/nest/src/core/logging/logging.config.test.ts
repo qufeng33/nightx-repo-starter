@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
+
 import { startupLogLevels } from "./logging.config.ts";
 
 describe("startupLogLevels", () => {

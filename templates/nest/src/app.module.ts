@@ -3,6 +3,7 @@ import { ConfigModule, type ConfigModuleOptions, ConfigService } from "@nestjs/c
 import { DrizzleModule } from "@nestjs/drizzle";
 import { ClsModule, ClsService } from "nestjs-cls";
 import { LoggerModule } from "nestjs-pino";
+
 import { createLoggerParams } from "./core/logging/logging.config.ts";
 import { createDrizzleOptions } from "./database/database.config.ts";
 import { HealthModule } from "./modules/health/health.module.ts";

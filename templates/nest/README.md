@@ -243,6 +243,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 
   ```ts
   import { expect } from "vite-plus/test";
+
   import { test } from "./helpers/test-app.ts";
 
   test.override("environment", { LOG_LEVEL: "debug" });
@@ -274,6 +275,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 - Vite+ 内置 Vite、Rolldown、tsdown、Vitest、Oxlint、Oxfmt、tsrs 与 oxc-node，这些组件随 `vite-plus` 整体升级。不要单独安装 `vite`、`vitest`、`oxlint`、`oxfmt` 或 `typescript`。
 - `vite-plus` 与 `tsrs` 在 `devDependencies` 中写作 `"catalog:"`，版本由 `pnpm-workspace.yaml` 的 `catalog` 提供。
 - 代码从 `vite-plus`、`vite-plus/test` 导入，不直接从 `vite`、`vitest` 导入。`vite.config.ts` 中的 `vite-plus/prefer-vite-plus-imports` 规则会报错拦截。
+- 格式化时按 Oxfmt 的默认分组排序导入：Node.js 内置模块、依赖、`#/` 开头的路径、相对路径，组间空一行。只有副作用的导入不参与排序，在导入语句中的位置不变，`main.ts` 最先导入的 `zod-locale.ts` 因此保持在最前。`vp check` 报告顺序不对的导入，`vp check --fix` 重新排序。
 - `pnpm-workspace.yaml` 的 `vite@*` 覆盖把所有 `vite` 依赖（包括插件声明的 peer 依赖）解析到 Vite+ 内核 `@voidzero-dev/vite-plus-core`，只保留一份 Vite。去掉它，插件会另装一份上游 Vite，与 `vp` 加载的不是同一个模块实例，跨副本的 `instanceof` 判断会失效。
 - 引入带非可选 `vitest` peer 依赖的包（如 `@vitest/coverage-v8`）或使用浏览器测试模式时，在 `devDependencies` 中声明 `vitest`，并在 `pnpm-workspace.yaml` 的 `overrides` 中加 `vitest@*`，固定为 Vite+ 内置的版本。
 - 不开启 `pack.exports`：它会在构建时改写 `package.json`。

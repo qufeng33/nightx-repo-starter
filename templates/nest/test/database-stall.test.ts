@@ -1,8 +1,10 @@
 import { getDrizzleToken } from "@nestjs/drizzle";
 import { expect, inject } from "vite-plus/test";
+
 import type { Database } from "#/database/database.ts";
-import { test as baseTest } from "./helpers/test-app.ts";
+
 import { startTcpProxy } from "./helpers/tcp-proxy.ts";
+import { test as baseTest } from "./helpers/test-app.ts";
 
 // 应用经 TCP 代理连接数据库，代理能让连接中的数据有去无回，模拟网络黑洞：查询既不返回也不报错。
 const test = baseTest

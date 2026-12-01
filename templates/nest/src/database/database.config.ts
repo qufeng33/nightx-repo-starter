@@ -1,6 +1,8 @@
 import type { ConfigService } from "@nestjs/config";
 import { type ConnectConfig, drizzle } from "drizzle-orm/postgres";
+
 import type { EnvironmentVariables } from "#/core/config/env.validation.ts";
+
 import { runMigrations } from "./migrations.ts";
 import { relations } from "./relations.ts";
 

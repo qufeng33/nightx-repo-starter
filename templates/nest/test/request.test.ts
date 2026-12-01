@@ -1,5 +1,6 @@
 import { Controller, Get, Header } from "@nestjs/common";
 import { describe, expect, vi } from "vite-plus/test";
+
 import { test } from "./helpers/test-app.ts";
 
 // 模板没有业务路由，测试用这个控制器检查全局前缀、请求日志的字段与出错时的日志。

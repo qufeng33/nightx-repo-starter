@@ -2,7 +2,7 @@ import { defineConfig } from "vite-plus";
 
 // 格式化、lint、类型检查、测试与打包配置。pnpm check 运行 vp check，按这份配置检查整个项目。
 export default defineConfig({
-  fmt: {},
+  fmt: { sortImports: true },
   lint: {
     // 写了 plugins 就替换默认的插件，所以列上默认的 unicorn、typescript、oxc，再加 import。
     plugins: ["unicorn", "typescript", "oxc", "import"],

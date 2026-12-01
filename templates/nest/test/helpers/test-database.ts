@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
+
 import {
   type ConnectConfig,
   type Connection,
   connect as connectDriver,
 } from "drizzle-orm/postgres";
 import { inject } from "vite-plus/test";
+
 import { validateEnv } from "#/core/config/env.validation.ts";
 import { type DatabaseEnvironment, connectionConfig } from "#/database/database.config.ts";
 
