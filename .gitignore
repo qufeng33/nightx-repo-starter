@@ -1,8 +1,9 @@
 # 调研用的上游源码与文档克隆
 .repo-research/
 
-# 本地的方案与调研记录，不随生成器发布
-docs/
+# 本地的方案与调研记录。上游问题的跟踪记录要提交，见 CONTRIBUTING.md
+docs/*
+!docs/upstream-issues.md
 
 # 根工作区的依赖目录
 /node_modules/

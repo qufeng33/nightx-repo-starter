@@ -15,6 +15,7 @@
 - 工具产生的文件加进模板的 `.gitignore`，否则会打进发布包。
 - 不给模板加 CI、git hook 或 AGENTS.md；生成器不安装依赖、不初始化 git。
 - 不写入 Vite+ 的 AGENTS.md 标记块，运行 `vp create`、`vp migrate` 时加 `--no-agent`。
+- 模板只写约定与原因，不写上游问题的链接与状态：生成的项目不会随上游修复更新。上游问题记在 `docs/upstream-issues.md`，收录标准与格式见该文件。
 
 ## 设计与文档
 

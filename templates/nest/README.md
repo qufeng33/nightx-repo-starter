@@ -238,20 +238,3 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
   - 如果声明了 `vitest`：`overrides` 中的 `vitest@*` 改为输出中 `vitest` 的版本。
 
   安装后用 `pnpm exec vp toolchain` 核对。`vite-plus` 与 `vite` 别名的版本不匹配时，Vite+ 会在运行 Vite 命令前停止，并提示运行 `vp migrate`。
-
-## 已知上游问题
-
-下列问题影响本项目当前的配置。升级相关依赖时逐条复查；问题修复后删除对应条目，并撤销它要求的规避措施。状态核对于 2026-11-28。
-
-### 被装饰成员的类型为负 BigInt 字面量时转换器崩溃
-
-- **跟踪：** [oxc-project/oxc#30325](https://github.com/oxc-project/oxc/issues/30325)（OPEN；修复 [oxc-project/oxc#30329](https://github.com/oxc-project/oxc/pull/30329) 尚未合并）。
-- **影响：** 开启 `experimentalDecorators` 与 `emitDecoratorMetadata` 时，被装饰成员的类型为负 BigInt 字面量（如 `-1n`）会使 Vite+ 1.8.0 内置的 Oxc 转换器崩溃，`vpx` 与 `vp pack` 都失败。`1n`、`-1` 不受影响。
-- **处置：** 被装饰的成员不使用负 BigInt 字面量类型。
-- **复查：** 升级 vite-plus 时，看内置的 Oxc 是否包含这个修复。
-
-### 安装时提示 `yuku-core`、`yuku-parser` 已弃用
-
-- **影响：** Vite+ 内核 `@voidzero-dev/vite-plus-core` 8.3.8001 依赖这两个包。它们因上游合并为 `yuku` 包而标记弃用，`pnpm install` 因此打印 `2 deprecated subdependencies found`。弃用说明称现有安装可以继续使用，但不再修复。
-- **处置：** 无需处理，不覆盖它们的版本。
-- **复查：** 升级 vite-plus 时。
