@@ -1,3 +1,7 @@
 # 依赖与构建产物
 node_modules/
 dist/
+
+# Vitest 写出的报告与附件、覆盖率报告
+.vitest/
+coverage/
