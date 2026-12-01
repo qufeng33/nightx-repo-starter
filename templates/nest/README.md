@@ -11,7 +11,7 @@
 
 `vp`（Vite+）是项目本地依赖，不需要全局安装。
 
-应用运行时要连接 PostgreSQL，见[数据库](#数据库)。`pnpm test` 中的请求测试用 Docker 启动 PostgreSQL，见[测试](#测试)。
+应用运行时要连接 PostgreSQL 14 或更高版本（迁移用到 14 新增的 `idle_session_timeout`），见[数据库](#数据库)。`pnpm test` 中的请求测试用 Docker 启动 PostgreSQL，见[测试](#测试)。
 
 不要在 pnpm 的全局配置中设置 `runtimeOnFail`。它优先于 `devEngines.runtime.onFail`：设为 `error` 或 `ignore` 时，pnpm 不再下载 Node.js，改用本机已有的版本：普通安装会删除锁文件中的 Node.js 记录，锁文件因此在不同机器之间来回改动；冻结安装（CI 中默认如此）则因锁文件与配置不符而失败。
 
@@ -169,6 +169,7 @@ test/                   请求测试
 - `db` 上的单条查询不独占连接：驱动把它交给负载最轻的连接，连接池占满后多个查询排在同一条连接上依次执行。会话级的 `SET` 留在连接上，影响之后用到这条连接的查询；手写的 `BEGIN` 会把排在后面的别的查询也包进事务。这两类语句不要经 `db.execute()` 发送：事务用 `db.transaction()`，只在事务内生效的设置用 `SET LOCAL`。
 - 连接参数由 `connectionConfig()` 取自 `DATABASE_*` 变量，每一项都显式传入：驱动遇到没传的项（以及端口 0 这类假值）会改读 `PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGDATABASE`。会话时区固定为 UTC，不随数据库服务器的设置变化。
 - `DATABASE_SSL` 为 `verify-ca` 或 `verify-full` 时，服务器证书按 Node.js 信任的根证书校验。Node.js 默认只信任自带的根证书，不读操作系统的证书库：数据库的证书由私有 CA 签发时，用 Node.js 的 `NODE_EXTRA_CA_CERTS` 环境变量指定 CA 证书文件；CA 已装进系统证书库（如容器镜像中）时，设置 `NODE_USE_SYSTEM_CA=1`。
+- 事务中空闲超过 60 秒（上一条语句已完成，下一条还没发出）时，服务器终止这条连接，事务回滚；连接池随后另建连接，照常使用。这是 PostgreSQL 的 `idle_in_transaction_session_timeout`，由 `connectionConfig()` 的 `idleInTransactionSessionTimeout` 在建立连接时设置，单条语句执行得再久也不受它限制。事务里不要等待外部调用这类耗时不定的操作，事务开着时一直占着行锁与连接。被终止时应用收到的错误只有 `connection is closed`，原因记在数据库服务器的日志中：`terminating connection due to idle-in-transaction timeout`。
 - 建立连接与在连接池中等待空闲连接，各自最多 30 秒，超时报错。连接池最多 10 个连接（驱动的默认值）；空闲 60 秒的连接关闭（驱动默认不关闭）：驱动不开 TCP keepalive，也没有开启它的选项，防火墙或 NAT 悄悄丢掉的空闲连接，取出后要等 TCP 超时才失败。驱动不支持 LISTEN/NOTIFY。连接池在 `onApplicationShutdown()` 中关闭，晚于停机前的等待，见[健康检查与停机](#健康检查与停机)。
 - 表结构写在 `src/database/schema.ts`，用 `drizzle-orm/pg-core` 的 `pgTable()` 定义；表之间的关系写在 `relations.ts`，用 Drizzle 1.0 的 `defineRelations()`，它只影响 `db.query` 的关系查询，外键仍写在表结构中。改动表结构后运行 `pnpm db:generate`，drizzle-kit 对照 `drizzle/` 中的快照生成新的迁移文件，迁移文件与快照一同提交。`drizzle.config.ts` 不写连接参数，drizzle-kit 只用来生成迁移：`drizzle-kit push` 不经迁移文件直接改库，不要用在共享的数据库上。
 - 已执行的迁移文件只增不改，要修正结构就再生成一个迁移：迁移器只按文件名判断哪些迁移已执行，不比对内容，改动不会执行，也不报错，数据库与仓库中的结构从此不一致。
@@ -179,7 +180,7 @@ test/                   请求测试
   - 应用启动时，`createDrizzleOptions()` 先执行尚未执行的迁移，再交给模块创建连接池。迁移失败时应用启动失败；迁移期间不监听端口。
   - `dist/migrate.mjs`（`pnpm db:migrate`）只执行迁移，供发布流程在新版本启动之前单独运行，日志与应用的启动日志一样是 JSON，失败时退出码为 1。
 
-  两者都先在一条专用连接上取 PostgreSQL 的会话级咨询锁，再执行迁移：Drizzle 的迁移器自己不加锁，同时开始的两次迁移会各自执行同一批迁移。有了锁，同一数据库上同时启动的多个实例依次迁移，后执行的发现没有待执行的迁移。锁被占用时一直等待，日志「另一个进程正在迁移，等待它结束」；迁移结束或进程退出时锁随连接释放。NestJS 文档同样在 `forRootAsync()` 的工厂中迁移，并提醒多个实例同时启动的问题，这里用咨询锁解决。
+  两者都先在一条专用连接上取 PostgreSQL 的会话级咨询锁，再执行迁移：Drizzle 的迁移器自己不加锁，同时开始的两次迁移会各自执行同一批迁移。有了锁，同一数据库上同时启动的多个实例依次迁移，后执行的发现没有待执行的迁移。锁被占用时一直等待，日志「另一个进程正在迁移，等待它结束」；迁移结束或进程退出时锁随连接释放。持锁的进程卡住（如停止响应或网络中断）时，服务器在连接空闲 60 秒后终止会话，锁随之释放：迁移事务中按空闲事务的时限；迁移器在事务之前建表、读取已执行的迁移，以及提交之后到关闭连接之前，连接在事务外，按迁移连接上设置的 PostgreSQL `idle_session_timeout`。NestJS 文档同样在 `forRootAsync()` 的工厂中迁移，并提醒多个实例同时启动的问题，这里用咨询锁解决。
 
   咨询锁绑定在数据库会话上，迁移要直连数据库，或经会话级的连接池（如 PgBouncer 的 `pool_mode = session`）。经 PgBouncer 的事务级连接池时，加锁与之后的语句可能落在不同的服务器连接上，锁不起作用，锁也可能留在别的连接上不释放。
 

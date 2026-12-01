@@ -34,6 +34,9 @@ export function connectionConfig(env: DatabaseEnvironment): ConnectConfig {
     options: "-c TimeZone=UTC",
     // 建立连接最多 30 秒，超时报错。与驱动的默认值相同，写明是因为这个时限是模板的约定。
     connectTimeout: 30_000,
+    // 事务中空闲超过 60 秒时，服务器终止这条连接，事务回滚：卡在事务中的代码不会一直占着锁与连接，迁移在事务
+    // 中途卡住时咨询锁也随会话释放。应用收到的错误只有 connection is closed，原因记在服务器的日志中。
+    idleInTransactionSessionTimeout: 60_000,
   };
 }
 
