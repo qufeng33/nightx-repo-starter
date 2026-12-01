@@ -52,6 +52,7 @@ src/
   core/                 横切的基础设施
     config/             环境变量的校验
     context/            请求上下文与追踪 id
+    http/               HTTP 请求与响应的统一处理
     logging/            日志配置
     validation/         zod 的全局设置
   database/             表结构、连接、迁移与数据库的健康检查
@@ -62,6 +63,7 @@ test/                   请求测试
 ```
 
 - 依赖方向是 `src/modules` → `src/database` → `src/core`：`src/core` 不能导入 `src/database` 与 `src/modules`，`src/database` 不能导入 `src/modules`，lint 报错拦截。
+- `src/core` 按用途分子目录，不按构件类型分出 `filters/`、`interceptors/` 这样的目录：全局的构件放进它所属用途的目录，如全局异常过滤器在 `http/`，请求上下文的中间件在 `context/`，构件类型由文件名的后缀表明。按类型分会拆开同一用途的代码，如全局校验管道与 `validation/` 中的 zod 设置。只有一个功能模块用的守卫、拦截器等放在该模块的目录中。
 - 导入上级目录中的文件写 `#/` 开头的路径，如 `#/database/database.health.ts`；同一目录及其子目录中的文件写 `./`。`package.json` 的 `imports` 把 `#/*` 映射到 `./src/*`，这是 Node.js 的子路径导入，运行、类型检查、测试、打包与 drizzle-kit 都按它解析，不必另配 tsconfig 的 `paths` 与各工具的别名。路径不随导入它的文件的位置变化，依赖方向的检查只需匹配 `#/` 开头的路径。写 `../` 时 oxlint 的 `import/no-relative-parent-imports` 报错。
 - 文件名照 Nest 的写法：Nest 的构件写成 `<名称>.<类型>.ts`，如 `health.module.ts`、`health.controller.ts`、`context.middleware.ts`；交给 `forRootAsync()` 的参数工厂写成 `<名称>.config.ts`，如 `logging.config.ts`。`env.validation.ts` 取自 Nest 的配置文档，`app.setup.ts` 与 `app.module.ts` 并列。其他文件只用名称，如 `app-context.ts`、`zod-locale.ts`。`.interface.ts` 只放类型，`app-context.ts` 还有生成追踪 id 的函数，所以不用这个后缀。
 - 项目使用 ESM（`"type": "module"`）。
@@ -101,7 +103,11 @@ test/                   请求测试
 - `AppModule` 的 `@Module()` 列出全部模块，写法同 NestJS 官方的模板。配置是例外：`AppModule.forRoot(options)` 由调用方传入 `ConfigModule.forRoot()` 的选项。`main.ts` 传入读取并校验进程环境变量的选项；测试经 `load` 传入各文件的配置，并设置 `skipProcessEnv`，配置不取自也不写入 `process.env`。`ConfigModule.forRoot()` 在调用时就读取、校验 `process.env`，并把默认值写回 `process.env`，写在 `@Module()` 里时导入根模块就会执行，测试无法按文件换配置。
 - 只能写在应用实例上、模块里注册不了的设置，都放在 `app.setup.ts`：NodeAdapter 的选项与 `setupApplication()`。测试调用同一组函数，与生产走同一套接线；这类设置写在 `main.ts` 里，测试就测不到。
 - zod 的校验消息用中文：`src/core/validation/zod-locale.ts` 调用 `z.config(z.locales.zhCN())`，这是整个进程的全局设置。`main.ts` 与 `migrate.ts` 最先导入它，测试由 `vite.config.ts` 的 `test.setupFiles` 导入；新加的入口也要最先导入它。
-- 全局的守卫、管道、拦截器与过滤器在模块里用 `APP_GUARD`、`APP_PIPE`、`APP_INTERCEPTOR`、`APP_FILTER` 注册，不用 `app.useGlobal*()`：模块里注册的，测试导入 `AppModule` 时自动带上。
+- 全局的守卫、管道、拦截器与过滤器都在 `app.module.ts` 的 `providers` 中用 `APP_GUARD`、`APP_PIPE`、`APP_INTERCEPTOR`、`APP_FILTER` 注册，不写在其他模块里，也不用 `app.useGlobal*()`：
+  - 注册在 `AppModule` 中的，测试导入 `AppModule` 时自动带上。
+  - 同一类的全局增强器按在 `providers` 中的先后启用：守卫与管道按先后执行，写在前面的拦截器在外层；过滤器反过来，后写的先匹配，异常只交给第一个匹配的过滤器。写在其他模块里时，先后还取决于 Nest 扫描模块的顺序，从代码上看不出来。
+  - 全局增强器用默认的单例作用域，请求中的数据从 `ClsService` 读取。设了请求作用域或瞬态的全局增强器排在全部单例之后（过滤器则先于全部单例匹配），不受 `providers` 中先后的约束，这样的全局过滤器还不处理控制器之外抛出的异常，如中间件、未知路由与请求体解析中的异常；没设作用域却依赖了 `REQUEST` 等请求作用域的提供者时，应用启动报错。
+  - HTTP 异常的处理都写进 `AllExceptionsFilter`（`src/core/http/all-exceptions.filter.ts`），不另加捕获 `HttpException` 或全部异常的全局过滤器：另加的会先于它匹配，在 pino-http 之前被拒绝的请求就没有那条日志，见[日志](#日志)。
 
 ### 路由
 
@@ -145,11 +151,11 @@ test/                   请求测试
   - 启动日志器在配置校验之前创建，直接取进程环境变量 `LOG_LEVEL`；值无效时先按 `log` 输出，随后的配置校验报出这个错误。
   - 不沿用 Nest 文档中的 `NEST_LOG_LEVEL`：只写一个级别名时它只启用这一个级别，还接受 `warn,error` 这样的列表，对应不上 pino 的阈值。它也不起作用：pino 不读它，启动日志器的级别在代码中指定。
 - 每条日志的顶层带当前上下文的追踪 id（字段 `traceId`）与 `clientIp`；上下文之外的日志（如启动日志）没有这两个字段。
-- `/api` 下的请求结束时记一条请求日志（请求体无法解析的除外，见下文），带请求、响应与响应时间；5xx 与出错的请求记为 `error` 级别，错误在 pino-http 默认的 `err` 中，5xx 时它只是 pino-http 按状态码生成的错误。处理请求时抛出的错误不是 `HttpException` 时，Nest 的 `ExceptionsHandler` 另记一条日志，错误栈在它的 `error` 中，与请求日志的 `traceId` 相同。pino-http 由模块注册，只处理 `/api` 下的请求与两个探针，其他路径不经过它；是否记录在请求进入时按有没有上下文决定，探针没有上下文，不记。
+- `/api` 下的请求结束时记一条请求日志（在 pino-http 之前被拒绝的除外，见下文），带请求、响应与响应时间；5xx 与出错的请求记为 `error` 级别，错误在 pino-http 默认的 `err` 中，5xx 时它只是 pino-http 按状态码生成的错误。处理请求时抛出的错误不是 `HttpException` 时，Nest 内置的异常过滤器另记一条 `context` 为 `ExceptionsHandler` 的日志，错误栈在它的 `error` 中，与请求日志的 `traceId` 相同。pino-http 由模块注册，只处理 `/api` 下的请求与两个探针，其他路径不经过它；是否记录在请求进入时按有没有上下文决定，探针没有上下文，不记。
 - 客户端在响应结束前断开时，请求日志的消息是 `request aborted`，顶层没有 `traceId` 与 `clientIp`：pino-http 在连接关闭的回调中写这条日志，那里已不在请求的上下文中。追踪 id 仍在 `req.id` 中。
 - 请求日志的 `req` 只有 `id`（追踪 id）、`method`、`url` 与 `headers` 中的 `user-agent`，`res` 只有 `statusCode`。处理请求期间写的其他日志（如 controller 中 `Logger` 的日志）也带同样的 `req`。其余请求头与响应头都不记，包括 `Authorization`、`Cookie`、`Set-Cookie` 与以后新增的凭据头。`url` 带查询字符串，凭据不要放在查询参数里。要多记字段，改 `src/core/logging/logging.config.ts` 的 `requestLogSerializers`。
 - 探针检查失败时，terminus 另记一条 `error` 级别、消息以 `Health Check has failed!` 开头的日志，不带追踪 id。
-- 请求体无法解析（如 JSON 无效）的请求没有请求日志：pino-http 由模块注册，在请求体解析器之后执行。这类请求的响应仍带 `X-Trace-Id`。
+- 在 pino-http 之前被拒绝的请求没有请求日志，如被请求体解析器拒绝（JSON 无效、过大、字符集不支持等）：pino-http 由模块注册，在 `setupApplication()` 挂载的中间件与请求体解析器之后执行。这类请求的响应仍带 `X-Trace-Id`；拒绝它的是 `HttpException` 时，全局异常过滤器 `AllExceptionsFilter`（`src/core/http/all-exceptions.filter.ts`）记一条日志，级别为 `log`：`context` 为 `AllExceptionsFilter`，`message` 为 `请求在处理前被拒绝`，`params` 中有 `method`、`url`（带查询字符串）、`statusCode`，错误带 `type` 时还有 `type`（如请求体解析器的 `entity.parse.failed`、`entity.too.large`），顶层有 `traceId` 与 `clientIp`。它没有 `req` 与响应时间，也不记错误消息与请求体：解析失败的消息可能含请求体的开头。客户端在发送请求体的中途断开时也记这一条，`type` 为 `request.aborted`、`statusCode` 为 400，但客户端收不到响应。其他错误由 `ExceptionsHandler` 记录，见上文。`/api` 以外的路径与探针同请求日志一样不记。
 - 未捕获的异常与未处理的 Promise 拒绝使进程退出前，`main.ts` 监听的 `uncaughtExceptionMonitor` 先记一条 `fatal` 日志：`context` 为 `Process`，`params.origin` 为 `uncaughtException` 或 `unhandledRejection`，`message` 是错误的消息，错误在 `error` 中；抛出的不是 Error 时，`message` 是抛出的值。它只观察，不改变退出行为：之后 Node.js 照常把错误栈以文本写到标准错误，进程以退出码 1 结束，同一个错误因此输出两份。`main.ts` 中的 `await bootstrap()` 失败（如端口被占用）也这样记录，`origin` 为 `unhandledRejection`。监听在 `main.ts` 自己的代码开始执行时注册，它导入的模块在加载时抛出的错误发生在这之前，没有这条日志，只有 Node.js 的文本错误栈。
 - `pnpm dev` 把应用的标准输出与标准错误一起交给 pino-pretty，按 `.pino-prettyrc.json` 显示为 `[时间] 级别: [context] message`，其余字段缩进列在下面，`pid` 与请求头不显示；不是 JSON 的行（如 Node.js 的错误栈）原样输出。`pnpm start` 不格式化，日志是原始的 JSON。格式化放在开发脚本的管道里，不按环境给 pino 配置 transport，应用在任何环境下的输出都相同。
 

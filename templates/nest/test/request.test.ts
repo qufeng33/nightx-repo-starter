@@ -1,4 +1,4 @@
-import { Controller, Get, Header } from "@nestjs/common";
+import { BadRequestException, Controller, Get, Header } from "@nestjs/common";
 import { describe, expect, vi } from "vite-plus/test";
 
 import { test } from "./helpers/test-app.ts";
@@ -15,6 +15,14 @@ class FixtureController {
   @Get("error")
   fail(): never {
     throw new Error("测试用的错误");
+  }
+
+  // 原因与请求体解析器的错误同形，带字符串 type。
+  @Get("rejected")
+  reject(): never {
+    throw new BadRequestException("测试用的业务错误", {
+      cause: Object.assign(new Error("测试用的原因"), { type: "business.validation" }),
+    });
   }
 }
 
@@ -34,6 +42,19 @@ describe("路由", () => {
     expect(response.statusCode).toBe(404);
     expect(response.headers["x-trace-id"]).toBeUndefined();
     expect(logs.requestUrls).not.toContain("/outside-api");
+  });
+
+  // 请求体解析器对所有路径生效，/api 以外的路径同样返回 400；没有上下文，AllExceptionsFilter 不记。
+  test("/api 以外的路径请求体无法解析时，也不记日志", async ({ app, logs }) => {
+    const start = logs.lines.length;
+    const response = await app.inject({
+      method: "POST",
+      url: "/outside-api",
+      headers: { "content-type": "application/json" },
+      payload: '{"oops"',
+    });
+    expect(response.statusCode).toBe(400);
+    expect(logs.lines.slice(start)).toEqual([]);
   });
 });
 
@@ -149,17 +170,55 @@ describe("请求上下文与请求日志", () => {
     expect(line).toMatchObject({ level: "log", res: { statusCode } });
   });
 
-  // 上下文中间件挂在请求体解析器之前；挂到模块里时，解析失败的请求没有追踪 id。
-  // pino-http 由模块注册，在解析器之后执行，解析失败的请求没有请求日志，README 写明了这一点。
-  test("请求体的 JSON 无效、返回 400 时仍有 X-Trace-Id，没有请求日志", async ({ app, logs }) => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/api/invalid-body",
-      headers: { "content-type": "application/json" },
-      payload: '{"oops"',
-    });
+  // 上下文中间件挂在请求体解析器之前；挂到模块里时，解析失败的请求没有追踪 id。pino-http 在解析器之后执行，
+  // 这类请求只有 AllExceptionsFilter 记的一条日志。JSON 语法错误（400）与 http-errors 风格的错误（如 413）在
+  // NodeAdapter 中经不同的分支转成 HttpException，各取一例。请求体以非法字符开头时，解析器的错误消息带上
+  // 请求体的前 20 个字符，借此检查日志不含请求体。
+  test.for([
+    { statusCode: 400, type: "entity.parse.failed", payload: "secret-request-body" },
+    {
+      statusCode: 413,
+      type: "entity.too.large",
+      payload: JSON.stringify({ secret: "x".repeat(100 * 1024) }),
+    },
+  ])(
+    "请求体被解析器拒绝、返回 $statusCode 时仍有 X-Trace-Id，日志只有 AllExceptionsFilter 的一条，不含请求体",
+    async ({ statusCode, type, payload }, { app, logs }) => {
+      const start = logs.lines.length;
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/invalid-body?page=2",
+        headers: { "content-type": "application/json" },
+        payload,
+      });
+      const traceId = response.headers["x-trace-id"];
+      expect(response.statusCode).toBe(statusCode);
+      expect(traceId).toMatch(TRACE_ID);
+
+      const lines = logs.lines.slice(start);
+      expect(lines).toEqual([
+        expect.objectContaining({
+          level: "log",
+          context: "AllExceptionsFilter",
+          message: "请求在处理前被拒绝",
+          traceId,
+          clientIp: "127.0.0.1",
+          params: { method: "POST", url: "/api/invalid-body?page=2", statusCode, type },
+        }),
+      ]);
+      expect(lines[0]).not.toHaveProperty("req");
+      expect(lines[0]).not.toHaveProperty("error");
+      expect(JSON.stringify(lines)).not.toContain("secret");
+    },
+  );
+
+  // 控制器在 pino-http 之后执行，抛出的异常已有请求日志；原因带 type 时也不能当作在处理前被拒绝。
+  test("控制器抛出的 HttpException 只有请求日志，原因带 type 时也一样", async ({ app, logs }) => {
+    const start = logs.lines.length;
+    const response = await app.inject({ method: "GET", url: "/api/fixture/rejected" });
     expect(response.statusCode).toBe(400);
-    expect(response.headers["x-trace-id"]).toMatch(TRACE_ID);
-    expect(logs.requestUrls).not.toContain("/api/invalid-body");
+    expect(logs.lines.slice(start)).toEqual([
+      expect.objectContaining({ level: "log", res: { statusCode: 400 } }),
+    ]);
   });
 });

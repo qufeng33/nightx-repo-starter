@@ -1,9 +1,11 @@
 import { type DynamicModule, Module } from "@nestjs/common";
 import { ConfigModule, type ConfigModuleOptions, ConfigService } from "@nestjs/config";
+import { APP_FILTER } from "@nestjs/core";
 import { DrizzleModule } from "@nestjs/drizzle";
 import { ClsModule, ClsService } from "nestjs-cls";
 import { LoggerModule } from "nestjs-pino";
 
+import { AllExceptionsFilter } from "./core/http/all-exceptions.filter.ts";
 import { createLoggerParams } from "./core/logging/logging.config.ts";
 import { createDrizzleOptions } from "./database/database.config.ts";
 import { HealthModule } from "./modules/health/health.module.ts";
@@ -25,6 +27,8 @@ import { HealthModule } from "./modules/health/health.module.ts";
     }),
     HealthModule,
   ],
+  // 全局的守卫、管道、拦截器与过滤器都注册在这里，按在数组中的先后启用，见 README 的「应用的组装」。
+  providers: [{ provide: APP_FILTER, useClass: AllExceptionsFilter }],
 })
 export class AppModule {
   /**
