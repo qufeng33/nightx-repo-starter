@@ -10,3 +10,8 @@ catalog:
 
 overrides:
   vite@*: "catalog:"
+
+# 不链接依赖附带的 agent skill：skill 的内容会成为 AI 编程代理的指令，批准一次就对该包以后的所有版本生效。
+# 需要时删掉这一项或列出要链接到的目录，再用 pnpm approve 批准要用的包。见 pnpm 文档的 skills.dirs。
+skills:
+  dirs: []
