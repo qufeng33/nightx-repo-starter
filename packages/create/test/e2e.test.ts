@@ -14,6 +14,8 @@ import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 
 const packageDir = path.resolve(import.meta.dirname, "..");
 const repoRoot = path.resolve(packageDir, "../..");
 const GIT_HINT = 'git init && git add -A && git commit -m "初始化项目"';
+/** nest 项目的追踪 id 是 UUID v7。 */
+const TRACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 // 设为 1 时不用 Docker：nest 项目只跑单元测试，构建产物只做不需要数据库的检查。供没有 Docker 的环境使用，如 GitHub
 // 的 macOS 运行器。不按检测不到 Docker 自动跳过，否则本地没装 Docker 时测试照样全部通过。
@@ -386,7 +388,7 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   expect(missing.status).toBe(404);
   await missing.body?.cancel();
   const traceId = missing.headers.get("x-trace-id");
-  expect(traceId).toMatch(/^[0-9a-f]{32}$/);
+  expect(traceId).toMatch(TRACE_ID);
   const logged = await until("没有等到请求日志", () =>
     logs().find((log) => log.traceId === traceId),
   );
@@ -419,7 +421,7 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   expect(await readyz.json()).toMatchObject({ status: "shutting_down" });
   const during = await get("/api/missing");
   expect(during.status).toBe(404);
-  expect(during.headers.get("x-trace-id")).toMatch(/^[0-9a-f]{32}$/);
+  expect(during.headers.get("x-trace-id")).toMatch(TRACE_ID);
   await during.body?.cancel();
 
   // 等待结束后关闭 HTTP 服务、执行其余的关闭钩子，进程以同一个信号结束。

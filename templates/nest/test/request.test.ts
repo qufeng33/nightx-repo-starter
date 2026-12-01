@@ -1,5 +1,5 @@
 import { Controller, Get, Header } from "@nestjs/common";
-import { describe, expect } from "vite-plus/test";
+import { describe, expect, vi } from "vite-plus/test";
 import { createAppTest } from "./helpers/test-app.ts";
 
 // 模板没有业务路由，测试用这个控制器检查全局前缀、请求日志的字段与出错时的日志。
@@ -19,7 +19,8 @@ class FixtureController {
 
 const test = createAppTest({ controllers: [FixtureController] });
 
-const TRACE_ID = /^[0-9a-f]{32}$/;
+/** 追踪 id 是 UUID v7。 */
+const TRACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 describe("路由", () => {
   test("控制器的路由在 /api 下", async ({ app }) => {
@@ -40,7 +41,8 @@ describe("请求上下文与请求日志", () => {
     app,
     logs,
   }) => {
-    const clientTraceId = "0".repeat(32);
+    // 格式合法的 UUID v7（RFC 9562 的示例值）：服务端沿用它时格式断言照样通过，靠 not.toBe 发现。
+    const clientTraceId = "017f22e2-79b0-7cc3-98c4-dc0c0c07398f";
     const response = await app.inject({
       method: "GET",
       url: "/api/missing",
@@ -54,6 +56,25 @@ describe("请求上下文与请求日志", () => {
       req: { url: "/api/missing" },
       res: { statusCode: 404 },
     });
+  });
+
+  // 冻结 Date 使全部请求落在同一毫秒，顺序只能来自 uuid 的计数器。中间件直接把 v7 交给 idGenerator 时，
+  // v7 收到请求对象就改用随机数，这条用例失败。
+  test("同一毫秒内的请求，追踪 id 按请求的先后递增", async ({ app, onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-01T00:00:00Z") });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
+    const traceIds: string[] = [];
+    for (let index = 0; index < 20; index++) {
+      const response = await app.inject({ method: "GET", url: "/api/missing" });
+      traceIds.push(String(response.headers["x-trace-id"]));
+    }
+
+    // 小写十六进制与位置固定的连字符，字符串顺序即生成顺序。
+    expect(traceIds).toEqual(traceIds.toSorted());
+    expect(new Set(traceIds).size).toBe(traceIds.length);
   });
 
   // app.inject() 的请求来自 127.0.0.1。只信任回环地址时取到的是 10.0.0.2，信任所有来源才取到最左边的地址。

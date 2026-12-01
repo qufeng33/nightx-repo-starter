@@ -8,10 +8,10 @@ import type { Options } from "pino-http";
 import { type EnvironmentVariables, envSchema } from "../config/env.validation.ts";
 import type { AppContext } from "../context/app-context.ts";
 
-/** 每条日志顶层都带当前上下文的 `traceId` 与 `clientIp`；不在上下文中时没有这两个字段。 */
-function contextFields(): Partial<Pick<AppContext, "traceId" | "clientIp">> {
+/** 每条日志顶层都带当前上下文的追踪 id（`traceId`）与 `clientIp`；不在上下文中时没有这两个字段。 */
+function contextFields(): { traceId?: string; clientIp?: string } {
   const cls = ClsServiceManager.getClsService<AppContext>();
-  return { traceId: cls.get("traceId"), clientIp: cls.get("clientIp") };
+  return { traceId: cls.getId(), clientIp: cls.get("clientIp") };
 }
 
 /**
