@@ -117,7 +117,7 @@ describe("请求上下文与请求日志", () => {
     expect(JSON.stringify(line)).not.toContain("secret");
   });
 
-  test("抛出的错误不是 HttpException 时返回 500，ExceptionsHandler 的日志与请求日志带同一个 traceId", async ({
+  test("抛出的错误不是 HttpException 时返回 500，ExceptionsHandler 的日志带 req，traceId 与请求日志相同", async ({
     app,
     logs,
   }) => {
@@ -130,6 +130,7 @@ describe("请求上下文与请求日志", () => {
         level: "error",
         context: "ExceptionsHandler",
         error: expect.objectContaining({ message: "测试用的错误" }),
+        req: expect.objectContaining({ url: "/api/fixture/error" }),
       }),
     );
     expect(lines).toContainEqual(

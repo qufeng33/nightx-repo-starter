@@ -2,6 +2,7 @@ import type { Type } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { type NestNodeApplication, NodeAdapter } from "@nestjs/platform-node";
 import { Test } from "@nestjs/testing";
+import { ClsService } from "nestjs-cls";
 import { PARAMS_PROVIDER_TOKEN } from "nestjs-pino";
 import { test } from "vite-plus/test";
 import { AppModule } from "../../src/app.module.ts";
@@ -56,9 +57,9 @@ export function createAppTest({
       const moduleRef = await Test.createTestingModule({ imports: [rootModule], controllers })
         .overrideProvider(PARAMS_PROVIDER_TOKEN)
         .useFactory({
-          factory: (config: ConfigService<EnvironmentVariables, true>) =>
-            createLoggerParams(config, logs),
-          inject: [ConfigService],
+          factory: (config: ConfigService<EnvironmentVariables, true>, cls: ClsService) =>
+            createLoggerParams(config, cls, logs),
+          inject: [ConfigService, ClsService],
         })
         .compile();
       const app = moduleRef.createNestApplication<NestNodeApplication>(

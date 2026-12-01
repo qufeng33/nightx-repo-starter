@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ConsoleLogger, filterLogLevels, type LogLevel } from "@nestjs/common";
 import type { ConfigService } from "@nestjs/config";
-import { ClsServiceManager } from "nestjs-cls";
+import type { ClsService } from "nestjs-cls";
 import { nativeLoggerOptions, type Params } from "nestjs-pino";
 import type { DestinationStream, Level, SerializedRequest, SerializedResponse } from "pino";
 import type { Options } from "pino-http";
@@ -9,8 +9,7 @@ import { type EnvironmentVariables, envSchema } from "../config/env.validation.t
 import type { AppContext } from "../context/app-context.ts";
 
 /** 每条日志顶层都带当前上下文的追踪 id（`traceId`）与 `clientIp`；不在上下文中时没有这两个字段。 */
-function contextFields(): { traceId?: string; clientIp?: string } {
-  const cls = ClsServiceManager.getClsService<AppContext>();
+function contextFields(cls: ClsService<AppContext>): { traceId?: string; clientIp?: string } {
   return { traceId: cls.getId(), clientIp: cls.get("clientIp") };
 }
 
@@ -18,8 +17,8 @@ function contextFields(): { traceId?: string; clientIp?: string } {
  * pino-http 只处理 /api 下的请求与两个探针。其中只记有上下文的请求，即 `setupApplication()` 为之建立了上下文的
  * /api 下的请求，探针不记。pino-http 在请求进入时调用它，此时上下文中间件已经执行过。
  */
-function hasNoContext(): boolean {
-  return !ClsServiceManager.getClsService().isActive();
+function hasNoContext(cls: ClsService): boolean {
+  return !cls.isActive();
 }
 
 function requestLogLevel(
@@ -77,11 +76,12 @@ export function createStartupLogger(logLevel: string | undefined): ConsoleLogger
 }
 
 /**
- * nestjs-pino 的参数，`LoggerModule.forRootAsync()` 的 `useFactory`：级别取自配置的 `LOG_LEVEL`。
- * 测试另传 `destination`，把日志写到收集器而不是标准输出。
+ * nestjs-pino 的参数，`LoggerModule.forRootAsync()` 的 `useFactory`：级别取自配置的 `LOG_LEVEL`，上下文字段取自
+ * `cls`。测试另传 `destination`，把日志写到收集器而不是标准输出。
  */
 export function createLoggerParams(
   config: ConfigService<EnvironmentVariables, true>,
+  cls: ClsService<AppContext>,
   destination?: DestinationStream,
 ): Params {
   const options: Options = {
@@ -90,9 +90,10 @@ export function createLoggerParams(
     level: PINO_LEVELS[config.get("LOG_LEVEL", { infer: true })],
     // 请求日志的错误保留 pino-http 默认的 err 字段。改名为 error 时，pino-http 给 error 注册错误序列化器，
     // NativeLogger 已序列化的 error 会再被处理一遍，多出 "type": "Object"。
-    // 不开 quietReqLogger：开启后请求内的日志另带一个与 traceId 相同的 reqId 字段。
-    mixin: contextFields,
-    autoLogging: { ignore: hasNoContext },
+    // pino-http 之后执行的代码写的日志带它绑定的 req，字段同请求日志。不开 quietReqLogger：开启后这些日志的 req
+    // 换成一个与 traceId 相同的 reqId，看不出是哪个接口。
+    mixin: () => contextFields(cls),
+    autoLogging: { ignore: () => hasNoContext(cls) },
     customLogLevel: requestLogLevel,
     serializers: requestLogSerializers,
   };
