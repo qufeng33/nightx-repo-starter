@@ -32,7 +32,7 @@ apps/                   应用
 packages/
   typescript-config/    共享 tsconfig（@repo/typescript-config）
 package.json            根脚本；devEngines 固定 pnpm 与 Node.js 的版本
-pnpm-workspace.yaml     工作区范围、Vite+ 工具链版本（catalog）与依赖覆盖
+pnpm-workspace.yaml     工作区范围、Vite+ 工具链版本（catalog）、依赖覆盖与 skill 的设置
 turbo.json              任务定义与缓存规则
 vite.config.ts          全仓共用的格式化、lint 与类型检查配置
 ```
@@ -63,6 +63,10 @@ vite.config.ts          全仓共用的格式化、lint 与类型检查配置
 - 测试文件不查 `typescript/no-unsafe-assignment`：Vitest 的非对称匹配器（如 `expect.any()`、`expect.objectContaining()`）返回 `any`，用作对象属性值时触发这条规则。
 - 包内的 `vite.config.ts` 只放该包的 dev、build、test、pack 与框架插件配置。
 - 不开启 `pack.exports`：它会在构建时改写 `package.json`。
+
+### pnpm 设置
+
+- `skills.dirs: []` 不链接依赖附带的 AI 代理 skill：skill 的内容会成为 AI 编程代理的指令，批准一次就对该包以后的所有版本生效。需要时删掉这一项或列出要链接到的目录，再用 `pnpm approve` 批准要用的包。
 
 ### 测试
 

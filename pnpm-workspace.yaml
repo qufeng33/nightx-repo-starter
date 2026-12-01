@@ -16,3 +16,7 @@ allowBuilds:
   cpu-features: false
   protobufjs: false
   ssh2: false
+
+# 不链接依赖附带的 agent skill，理由见 templates/nest/pnpm-workspace.yaml。
+skills:
+  dirs: []
