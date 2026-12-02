@@ -8,7 +8,7 @@ const PROBES = ["/livez", "/readyz"];
 describe("健康检查", () => {
   test.for(PROBES)("%s 返回 200", async (url, { app }) => {
     const response = await app.inject({ method: "GET", url });
-    expect(response.statusCode).toBe(200);
+    expect(response.statusCode, response.body).toBe(200);
     expect(response.json()).toMatchObject({ status: "ok" });
   });
 
@@ -43,36 +43,44 @@ describe("就绪探针的数据库检查", () => {
 
   test("连接被数据库终止后，/readyz 仍返回 200", async ({ app, database }) => {
     // 先让连接池中有连接。
-    expect((await app.inject({ method: "GET", url: "/readyz" })).statusCode).toBe(200);
+    const before = await app.inject({ method: "GET", url: "/readyz" });
+    expect(before.statusCode, before.body).toBe(200);
     expect(await terminateConnections(database)).toBeGreaterThan(0);
     const response = await app.inject({ method: "GET", url: "/readyz" });
     expect(response.statusCode, response.body).toBe(200);
   });
 
-  test("数据库拒绝连接时 /readyz 返回 503、/livez 仍返回 200，恢复后 /readyz 返回 200", async ({
-    app,
-    database,
-    onTestFinished,
-  }) => {
-    const allowConnections = async (allow: boolean) => {
-      await execute(
-        inject("databaseServer"),
-        `alter database ${database.DATABASE_NAME} allow_connections ${allow}`,
-      );
-    };
-    onTestFinished(() => allowConnections(true));
-    await allowConnections(false);
-    await terminateConnections(database);
+  test(
+    "数据库拒绝连接时 /readyz 返回 503、/livez 仍返回 200，恢复后 /readyz 返回 200",
+    { timeout: 10_000 },
+    async ({ app, database, onTestFinished }) => {
+      const allowConnections = async (allow: boolean) => {
+        await execute(
+          inject("databaseServer"),
+          `alter database ${database.DATABASE_NAME} allow_connections ${allow}`,
+        );
+      };
+      onTestFinished(() => allowConnections(true));
+      await allowConnections(false);
+      await terminateConnections(database);
 
-    const down = await app.inject({ method: "GET", url: "/readyz" });
-    expect(down.statusCode).toBe(503);
-    expect(down.json()).toMatchObject({ error: { database: { status: "down" } } });
-    // 存活探针不检查数据库，否则数据库故障时 Kubernetes 会反复重启 Pod。
-    expect((await app.inject({ method: "GET", url: "/livez" })).statusCode).toBe(200);
+      const down = await app.inject({ method: "GET", url: "/readyz" });
+      expect(down.statusCode).toBe(503);
+      expect(down.json()).toMatchObject({ error: { database: { status: "down" } } });
+      // 存活探针不检查数据库，否则数据库故障时 Kubernetes 会反复重启 Pod。
+      expect((await app.inject({ method: "GET", url: "/livez" })).statusCode).toBe(200);
 
-    await allowConnections(true);
-    // 连接池不在后台重连，下一个查询直接新建连接。
-    const up = await app.inject({ method: "GET", url: "/readyz" });
-    expect(up.statusCode, up.body).toBe(200);
-  });
+      await allowConnections(true);
+      // 建立连接失败后，连接池在后台重试，间隔最长 2 秒；重新连上之前的检查仍返回 503。
+      await expect
+        .poll(
+          async () => {
+            const up = await app.inject({ method: "GET", url: "/readyz" });
+            return { statusCode: up.statusCode, body: up.body };
+          },
+          { timeout: 5_000 },
+        )
+        .toMatchObject({ statusCode: 200 });
+    },
+  );
 });

@@ -18,6 +18,8 @@ async function bootstrap(): Promise<void> {
       // 启动日志器：setupApplication() 换成 pino 之前的日志由它输出，应用创建失败时的错误也是。字段与级别都与
       // 之后的日志相同。不缓存启动日志：缓存时，启动卡住期间一行都不输出。
       logger: createStartupLogger(process.env.LOG_LEVEL),
+      // 不开 return503OnClosing：开启后，关闭流程一开始，路由的第一层就对之后的全部请求返回纯文本的 503，不经过上下文
+      // 与日志中间件，HealthModule 等待期间本应照常处理的请求也被拒绝。
     },
   );
   setupApplication(app);
