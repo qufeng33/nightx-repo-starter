@@ -207,6 +207,8 @@ export default defineConfig({
   test: {
     expect: { requireAssertions: true },
     allowOnly: false,
+    // 只显示失败用例的 console 输出。请求测试中应用的日志经 LogCapture 写到 console，用例通过时不显示。
+    silent: "passed-only",
     // 与 main.ts 一样先设置 zod 的中文消息。
     setupFiles: ["src/core/validation/zod-locale.ts"],
     projects: [

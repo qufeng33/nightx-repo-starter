@@ -23,7 +23,7 @@ import { TEMPLATE_DATABASE, createTestDatabase } from "./test-database.ts";
  * 仍把请求日志写进第一个应用的 `logCapture`；靠 Vitest 默认的按文件隔离，不同文件的应用才不会串用。
  */
 export const test = baseTest
-  // 应用写出的全部日志，包括初始化时的。用例中断言日志用 logs。
+  // 应用经 pino 写出的日志，包括初始化时的。用例中断言日志用 logs。
   .extend("logCapture", { scope: "file" }, () => new LogCapture())
   // 应用的环境变量，默认为空；连接数据库的变量由 database 夹具提供。
   .extend("environment", { scope: "file" }, {} as NodeJS.ProcessEnv)
@@ -49,7 +49,7 @@ export const test = baseTest
         skipProcessEnv: true,
         load: [() => validateEnv({ ...database, ...environment })],
       });
-      // 与 app.module.ts 用同一个工厂函数，级别同样取自配置，只是日志写进 logs。
+      // 与 app.module.ts 用同一个工厂函数，级别同样取自配置，只是日志写进 logCapture。
       const moduleRef = await Test.createTestingModule({ imports: [rootModule], controllers })
         .overrideProvider(PARAMS_PROVIDER_TOKEN)
         .useFactory({
@@ -73,14 +73,6 @@ export const test = baseTest
       return app;
     },
   )
-  // 本用例开始之后写出的日志。依赖 app：只取 logs 的用例也要先初始化应用，new Logger() 的日志才写进 logCapture。
-  .extend("logs", ({ app: _app, logCapture }) => new LogView(logCapture))
-  // 用例失败时，把本用例开始之后写出的日志写到标准错误，通过时不输出：断言只说明结果不符，异常与堆栈这类原因记在
-  // 日志中。Vitest 的报告把这些输出列在该用例名下。auto 让每个用例都带上它；只依赖 logCapture，不用应用的用例不会
-  // 因此初始化应用。
-  .extend("failureLogs", { auto: true }, ({ logCapture, onTestFailed }) => {
-    const view = new LogView(logCapture);
-    onTestFailed(() => {
-      for (const line of view.lines) console.error(JSON.stringify(line));
-    });
-  });
+  // 从本用例准备 logs 时起写出的日志。依赖 app，所以不含应用初始化时的；只取 logs 的用例也要先初始化应用，
+  // new Logger() 的日志才写进 logCapture。
+  .extend("logs", ({ app: _app, logCapture }) => new LogView(logCapture));
