@@ -11,19 +11,20 @@ import { nodeAdapterOptions, setupApplication } from "#/app.setup.ts";
 import { type EnvironmentVariables, validateEnv } from "#/core/config/env.validation.ts";
 import { createLoggerParams } from "#/core/logging/logging.config.ts";
 
-import { LogCapture } from "./log-capture.ts";
+import { LogCapture, LogView } from "./log-capture.ts";
 import { TEMPLATE_DATABASE, createTestDatabase } from "./test-database.ts";
 
 /**
  * 带 `app`、`logs` 与 `database` 三个夹具的 `test`。应用的配置只来自 `database` 与 `environment`，与
- * `main.ts` 走同一套设置，只是不监听端口（用 `app.inject()` 发请求），日志写进 `logs`。
+ * `main.ts` 走同一套设置，只是不监听端口（用 `app.inject()` 发请求），日志写进 `logCapture`。
  *
  * 每个测试文件在模块顶层用 `test.override()` 改 `environment`、`controllers` 或 `template`，文件中的用例共用
  * 一个应用与一个数据库，全部结束后关闭：nestjs-pino 在模块级只保留一个 pino-http 实例，同一进程里的第二个应用
- * 仍把请求日志写进第一个应用的 `logs`；靠 Vitest 默认的按文件隔离，不同文件的应用才不会串用。
+ * 仍把请求日志写进第一个应用的 `logCapture`；靠 Vitest 默认的按文件隔离，不同文件的应用才不会串用。
  */
 export const test = baseTest
-  .extend("logs", { scope: "file" }, () => new LogCapture())
+  // 应用写出的全部日志，包括初始化时的。用例中断言日志用 logs。
+  .extend("logCapture", { scope: "file" }, () => new LogCapture())
   // 应用的环境变量，默认为空；连接数据库的变量由 database 夹具提供。
   .extend("environment", { scope: "file" }, {} as NodeJS.ProcessEnv)
   // 只供测试的控制器，与 AppModule 一同注册。
@@ -40,7 +41,7 @@ export const test = baseTest
   .extend(
     "app",
     { scope: "file" },
-    async ({ logs, database, environment, controllers }, { onCleanup }) => {
+    async ({ logCapture, database, environment, controllers }, { onCleanup }) => {
       // 与 main.ts 用同一个校验函数，但配置只来自 database 与 environment：经 load 传入，不取自也不写入进程的
       // 环境变量。
       const rootModule = AppModule.forRoot({
@@ -53,7 +54,7 @@ export const test = baseTest
         .overrideProvider(PARAMS_PROVIDER_TOKEN)
         .useFactory({
           factory: (config: ConfigService<EnvironmentVariables, true>, cls: ClsService) =>
-            createLoggerParams(config, cls, logs),
+            createLoggerParams(config, cls, logCapture),
           inject: [ConfigService, ClsService],
         })
         .compile();
@@ -71,4 +72,6 @@ export const test = baseTest
       onCleanup(() => app.close());
       return app;
     },
-  );
+  )
+  // 本用例开始之后写出的日志。依赖 app：只取 logs 的用例也要先初始化应用，new Logger() 的日志才写进 logCapture。
+  .extend("logs", ({ app: _app, logCapture }) => new LogView(logCapture));

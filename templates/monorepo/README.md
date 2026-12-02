@@ -73,7 +73,8 @@ vite.config.ts          全仓共用的格式化、lint 与类型检查配置
 - 测试文件命名为 `*.test.ts` 或 `*.test.tsx`，放在所属包中；包脚本写 `vp test`，根目录的 `pnpm test` 经 turbo 运行各包的测试。
 - 包加测试时，在该包 `vite.config.ts` 的 `test` 中设置 `expect: { requireAssertions: true }` 与 `allowOnly: false`：没有执行任何 `expect` 的用例失败，`node:assert` 的断言不计入；`.only` 在本地与 CI 都报错。
 - 夹具用 `vite-plus/test` 中 `test.extend()` 的构建器写法，类型由夹具的返回值推断。文件或工作进程共享的资源设 `scope: "file"` 或 `scope: "worker"`，在 `onCleanup()` 中释放；多个资源拆成多个夹具，Vitest 按依赖的逆序清理。文件与工作进程作用域的夹具只能在模块顶层用 `test.override()` 覆盖，不能在 `describe` 中覆盖。
-- 根 `vite.config.ts` 对 `**/*.test.{ts,tsx}` 开启 oxlint 的 Vitest 插件。插件能识别直接从 `vite-plus/test` 导入的 `test`，以及同一文件内 `extend()` 得到的 `test`。测试从本地模块导入扩展后的 `test` 时，插件不能跨模块追踪，会把其中的 `expect` 误报为 `no-standalone-expect`，聚焦、禁用、重复标题与无断言也查不出；把这些文件加进该覆盖项的 `excludeFiles`，`.only` 与无断言由上面两项运行时检查拦住。
+- 用例中的 spy 用 `using` 声明（`using spy = vi.spyOn(...)`），离开所在的块时自动还原；夹具中创建的 spy 在 `onCleanup()` 中还原。不开 Vitest 的 `restoreMocks`：它在每个用例之前还原全部 spy，文件或工作进程作用域夹具中的 spy 从第二个用例起就失效。
+- 根 `vite.config.ts` 对 `**/*.test.{ts,tsx}` 开启 oxlint 的 Vitest 插件。插件能识别直接从 `vite-plus/test` 导入的 `test`，以及同一文件内 `extend()` 得到的 `test`。测试从本地模块导入扩展后的 `test` 时，插件不能跨模块追踪，认不出其中的测试调用：用例中的 `expect` 会被误报为 `no-standalone-expect`，聚焦、禁用、重复的用例标题、无断言与条件断言也查不出。在根 `vite.config.ts` 中给这些文件另加一个覆盖项，关掉 `vitest/no-standalone-expect`；这个覆盖项也要写 `plugins: ["vitest"]`，否则其中的 Vitest 规则不起作用。不依赖识别测试调用的规则在这些文件中照常生效，`.only` 与无断言由上面两项运行时检查拦住。
 
 ### TypeScript
 

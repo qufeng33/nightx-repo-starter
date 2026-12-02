@@ -246,7 +246,8 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 - `unit` 与 `integration` 两组继承 `vite.config.ts` 中 `test` 的设置，如 `setupFiles` 与下一条的两项检查：Vitest 5 的内联项目默认继承，不写 `extends: true`。
 - `test.expect.requireAssertions` 让没有执行任何 `expect` 的用例失败，`node:assert` 的断言不计入；`test.allowOnly: false` 让 `.only` 在本地与 CI 都报错。
 - 请求测试就是 Nest 文档所说的端到端测试，不用其中的 `.e2e-spec` 后缀：typescript-starter 用这个后缀把端到端测试分开运行，另有只收集 `*.e2e-spec.ts` 的 `vitest.config.e2e.ts` 与 `test:e2e` 脚本；这里两类测试一起运行，用 `test/` 目录区分。Vitest 默认也不收集 `*.e2e-spec.ts`。
-- 请求测试从 `test/helpers/test-app.ts` 导入用 `test.extend()` 构建的 `test`，夹具都是文件作用域：`app`、`logs` 与 `database`，以及各文件可以覆盖的 `environment`、`controllers` 与 `template`。应用的配置只来自 `database` 与 `environment`（默认为空），不读 `process.env`，与 `main.ts` 同样经 `validateEnv()` 校验；`controllers` 中只供测试的控制器一同注册。应用与 `main.ts` 走同一套设置，只是不监听端口，用 `app.inject()` 发请求；日志写进 `logs.lines`，每条解析为一个对象，`logs.requestUrls` 列出其中出现的 `req.url`：
+- 请求测试从 `test/helpers/test-app.ts` 导入用 `test.extend()` 构建的 `test`。夹具有 `app`、`logs` 与 `database`，以及各文件可以覆盖的 `environment`、`controllers` 与 `template`；除 `logs` 外都是文件作用域。应用的配置只来自 `database` 与 `environment`（默认为空），不读 `process.env`，与 `main.ts` 同样经 `validateEnv()` 校验；`controllers` 中只供测试的控制器一同注册。应用与 `main.ts` 走同一套设置，只是不监听端口，用 `app.inject()` 发请求。
+- 日志写进文件作用域的 `logCapture`。`logs` 是用例作用域的夹具，依赖 `app`，只取 `logs` 的用例也会先初始化应用；`logs.lines` 只含本用例开始之后写出的日志，每条解析为一个对象，`logs.requestUrls` 列出其中出现的 `req.url`。应用初始化时写出的日志在 `logCapture.lines` 中：
 
   ```ts
   import { expect } from "vite-plus/test";
@@ -266,14 +267,15 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 
 - 测试文件在模块顶层用 `test.override()` 改 `environment`、`controllers` 或 `template`；Vitest 不允许在 `describe` 中覆盖文件作用域的夹具。文件另需文件作用域的资源时，在模块顶层基于导入的 `test` 再 `extend()`，如 `database-stall.test.ts` 的 TCP 代理。分组用 `vite-plus/test` 的 `describe`，参数化用 `test.for`，它同时提供参数与夹具。
 - 文件中的用例共用一个应用与一个数据库，全部结束后按夹具依赖的逆序清理：先关闭应用，再删除数据库。应用设置或初始化失败时，`app` 夹具先关闭应用再抛出错误：夹具抛错时 Vitest 不执行它登记的 `onCleanup()`。
-- 每个文件只有一个应用：nestjs-pino 在模块级只保留一个 pino-http 实例，同一进程里的第二个应用仍把请求日志写进第一个应用的 `logs`；靠 Vitest 默认的按文件隔离，不同文件的应用才不会串用，所以不要设置 `isolate: false`。
-- oxlint 的 Vitest 插件只对 `src/**/*.test.ts` 开启。单元测试直接从 `vite-plus/test` 导入 `test`，插件能识别其中的测试调用；请求测试从 `test/helpers/test-app.ts` 导入扩展后的 `test`，插件不能跨模块追踪，开启后会把用例中的 `expect` 误报为 `no-standalone-expect`，聚焦、禁用、重复标题与无断言也查不出。`test/` 中的 `.only` 与没有断言的用例由上面两项运行时检查拦住。
+- 用例中的 spy 用 `using` 声明（`using spy = vi.spyOn(...)`），离开所在的块时自动还原；夹具中创建的 spy 在 `onCleanup()` 中还原。文件中的用例共用一个应用，没有还原的 spy 会留给后面的用例。不开 Vitest 的 `restoreMocks`：它在每个用例之前还原全部 spy，文件作用域夹具中的 spy 从第二个用例起就失效。
+- 每个文件只有一个应用：nestjs-pino 在模块级只保留一个 pino-http 实例，同一进程里的第二个应用仍把请求日志写进第一个应用的 `logCapture`；靠 Vitest 默认的按文件隔离，不同文件的应用才不会串用，所以不要设置 `isolate: false`。
+- oxlint 的 Vitest 插件对全部 `*.test.ts` 开启。请求测试从 `test/helpers/test-app.ts` 导入扩展后的 `test`，插件不能跨模块追踪，认不出其中的测试调用：用例中的 `expect` 会被误报为 `no-standalone-expect`，所以 `test/` 中关掉这条规则；聚焦、禁用、重复的用例标题、无断言与条件断言在 `test/` 中也查不出，其中 `.only` 与没有断言的用例由上面两项运行时检查拦住。不依赖识别测试调用的规则在 `test/` 中照常生效，如漏写匹配器、`expect.poll()` 没有 `await`、`vi.mock()` 不在模块顶层。
 - 请求测试的数据库由 `integration` 组的全局准备 `test/helpers/global-setup.ts` 提供：它用 testcontainers 启动一个 PostgreSQL 18 容器，执行迁移得到模板库 `app_template`。每个测试文件的 `database` 夹具从模板库复制一个新库，值是连接它的 `DATABASE_*` 变量；应用连接这个库，启动时没有待执行的迁移。文件结束时先关闭应用，再删除库。删除不加 `FORCE`：测试打开的连接没有关闭时，删除等待约 5 秒后失败，没关闭的连接由此暴露。
   - 在模块顶层写 `test.override("template", "template1")` 时复制空库，应用启动时从头执行迁移，见 `migrations.test.ts`。用例另需一个库时，调用 `test/helpers/test-database.ts` 的 `createTestDatabase()`。
   - testcontainers 解析出的容器主机是回环地址时（Docker 在本机），PostgreSQL 容器的端口只绑定 127.0.0.1，不向局域网暴露测试库的固定密码。容器关闭了 `fsync` 等持久化设置以加快速度。全部测试结束后容器停止；测试进程异常退出时，由 testcontainers 启动的 Ryuk 容器清理。
   - 要模拟网络中断，让应用经 `test/helpers/tcp-proxy.ts` 的 TCP 代理连接数据库：`blackhole` 设为 `true` 时数据有去无回，查询既不返回也不报错。`database-stall.test.ts` 在模块顶层扩展文件作用域的 `proxy` 夹具，再用它的端口覆盖 `environment`。
 - 请求测试需要 Docker。testcontainers 按 `DOCKER_HOST` 等环境变量找到 Docker，并推断测试进程连接容器端口用的主机；推断出的主机连不到容器时，用 `TESTCONTAINERS_HOST_OVERRIDE` 指定，见 testcontainers 文档的 [Configuration](https://node.testcontainers.org/configuration/)。例如 GitLab Runner 把 Docker-in-Docker 服务的 unix 套接字挂载进作业容器时，推断出的主机连不到这个服务，全局准备报 `Failed to connect to Reaper`；把 `TESTCONTAINERS_HOST_OVERRIDE` 设为该服务的别名（如 `docker`）后测试通过。这时主机不是回环地址，容器端口发布在 Docker-in-Docker 服务的网卡上，不在 Runner 主机的网卡上。
-- NestJS 的 `CapturingLogger` 收不到 pino 写出的日志，断言日志用 `logs`。只用 `logs` 的用例也要取 `app` 夹具（如 `{ app: _app, logs }`）：应用初始化之后，`new Logger()` 的日志才写进 `logs`。
+- NestJS 的 `CapturingLogger` 收不到 pino 写出的日志，断言日志用 `logs`。
 
 ## 工具链约定
 

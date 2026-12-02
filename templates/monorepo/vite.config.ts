@@ -124,7 +124,7 @@ export default defineConfig({
     overrides: [
       {
         // Vitest 插件只能追踪从 vite-plus/test 导入的 test 与同一文件内扩展得到的 test。测试从本地模块导入扩展后的 test
-        // 时，插件把其中的 expect 误报为 no-standalone-expect，把这些文件加进 excludeFiles，见 README 的「测试」。
+        // 时，插件把其中的 expect 误报为 no-standalone-expect，给这些文件另加覆盖项关掉这条，见 README 的「测试」。
         files: ["**/*.test.{ts,tsx}"],
         plugins: ["vitest"],
         rules: {

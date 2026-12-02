@@ -29,9 +29,9 @@
 ### oxlint 的 Vitest 插件认不出从本地模块导入或链式扩展得到的 `test`
 
 - **跟踪：** [oxc-project/oxc#26675](https://github.com/oxc-project/oxc/issues/26675)（OPEN）；自定义测试函数的设置 `vitestImports` 见 [oxc-project/oxc#22323](https://github.com/oxc-project/oxc/issues/22323)（OPEN）。2026-12-01 在 oxlint 1.94.0 实测：同一文件内调用一次 `extend()` 赋给变量的 `test` 能识别；链式 `extend()` 与从本地模块导入的扩展 `test` 不能识别，`crates/oxc_linter/src/utils/jest.rs` 的 `resolve_extended_vitest_test` 只沿同一文件中变量的初始化回溯。
-- **现象：** 这类 `test` 的用例中，合法的 `expect` 被 `vitest/no-standalone-expect` 误报；`no-focused-tests`、`no-disabled-tests`、`no-identical-title`、`expect-expect` 漏报。`no-standalone-expect` 的 `additionalTestBlockFunctions` 只能消掉误报，漏报照旧。
-- **模板：** nest 的请求测试从 `test/helpers/test-app.ts` 导入扩展后的 `test`，`vite.config.ts` 只对 `src/**/*.test.ts` 开启 Vitest 插件，README「测试」写明原因。monorepo 根 `vite.config.ts` 的注释与 README「测试」约定把这类测试文件加进 Vitest 覆盖项的 `excludeFiles`。
-- **修复后：** nest 的 Vitest 插件扩展到 `test/**/*.test.ts`，monorepo 删去 `excludeFiles` 的约定，同步注释与两份 README；再决定是否仍保留 `requireAssertions` 与 `allowOnly: false` 两项运行时检查。
+- **现象：** 这类 `test` 的用例中，合法的 `expect` 被 `vitest/no-standalone-expect` 误报；`no-focused-tests`、`no-disabled-tests`、`no-identical-title`（用例标题）、`expect-expect`、`no-conditional-expect` 漏报。不依赖识别测试调用的规则照常生效，如 `valid-expect`、`require-awaited-expect-poll`、`hoisted-apis-on-top`（2026-12-02 在 1.94.0 实测）。`no-standalone-expect` 的 `additionalTestBlockFunctions` 只能消掉误报，漏报照旧，且 `test.each`、`test.skipIf()()`、`test.concurrent` 等每种写法都要列出，否则仍误报。
+- **模板：** nest 的请求测试从 `test/helpers/test-app.ts` 导入扩展后的 `test`；`vite.config.ts` 对全部 `*.test.ts` 开启 Vitest 插件，另用覆盖项对 `test/**/*.test.ts` 关闭 `no-standalone-expect`，README「测试」写明原因与查不出的规则。monorepo 根 `vite.config.ts` 的注释与 README「测试」约定给这类测试文件另加覆盖项，关闭 `no-standalone-expect`。
+- **修复后：** nest 删去 `test/**/*.test.ts` 的覆盖项，monorepo 删去另加覆盖项的约定，同步注释与两份 README；再决定是否仍保留 `requireAssertions` 与 `allowOnly: false` 两项运行时检查。
 
 ### oxlint 的 `no-standalone-expect` 把 `vi.defineHelper()` 内联回调中的 `expect` 当作独立断言
 
