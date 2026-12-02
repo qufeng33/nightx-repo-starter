@@ -3,7 +3,7 @@
 
 # 本地的方案与调研记录。上游问题的跟踪记录要提交，见 CONTRIBUTING.md
 docs/*
-!docs/upstream-issues.md
+!docs/UPSTREAM-ISSUES.md
 
 # 根工作区的依赖目录
 /node_modules/

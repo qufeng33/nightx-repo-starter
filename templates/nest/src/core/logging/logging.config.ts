@@ -79,7 +79,8 @@ export function createStartupLogger(logLevel: string | undefined): ConsoleLogger
 
 /**
  * nestjs-pino 的参数，`LoggerModule.forRootAsync()` 的 `useFactory`：级别取自配置的 `LOG_LEVEL`，上下文字段取自
- * `cls`。测试另传 `destination`，把日志写到收集器而不是标准输出。
+ * 注入的 `cls`。不用静态的 `ClsServiceManager.getClsService()`：nestjs-cls 文档要求只在确有必要时使用它，用它代替
+ * 依赖注入时难以替换 `ClsService`，代码不好测试。测试另传 `destination`，把日志写到收集器而不是标准输出。
  */
 export function createLoggerParams(
   config: ConfigService<EnvironmentVariables, true>,

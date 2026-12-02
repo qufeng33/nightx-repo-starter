@@ -3,7 +3,10 @@ import { ClsMiddleware, type ClsService } from "nestjs-cls";
 
 import { type AppContext, generateTraceId } from "./app-context.ts";
 
-/** 返回追踪 id 的响应头。 */
+/**
+ * 返回追踪 id 的响应头。不叫 `X-Request-Id`：追踪 id 标识一个入口的一次执行，请求之外的入口（如定时任务）也有，
+ * 见 `AppContext`。
+ */
 const TRACE_ID_HEADER = "X-Trace-Id";
 
 /**
