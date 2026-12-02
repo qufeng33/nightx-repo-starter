@@ -20,7 +20,8 @@ async function migrated(client: Connection): Promise<boolean> {
 }
 
 test("应用启动时在空库上执行迁移", async ({ app, database, onTestFinished }) => {
-  expect((await app.inject({ method: "GET", url: "/readyz" })).statusCode).toBe(200);
+  const response = await app.inject({ method: "GET", url: "/readyz" });
+  expect(response.statusCode, response.body).toBe(200);
   const client = await connect(database);
   onTestFinished(() => client.end());
   expect(await migrated(client)).toBe(true);

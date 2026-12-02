@@ -246,7 +246,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 - `unit` 与 `integration` 两组继承 `vite.config.ts` 中 `test` 的设置，如 `setupFiles` 与下一条的两项检查：Vitest 5 的内联项目默认继承，不写 `extends: true`。
 - `test.expect.requireAssertions` 让没有执行任何 `expect` 的用例失败，`node:assert` 的断言不计入；`test.allowOnly: false` 让 `.only` 在本地与 CI 都报错。
 - 请求测试就是 Nest 文档所说的端到端测试，不用其中的 `.e2e-spec` 后缀：typescript-starter 用这个后缀把端到端测试分开运行，另有只收集 `*.e2e-spec.ts` 的 `vitest.config.e2e.ts` 与 `test:e2e` 脚本；这里两类测试一起运行，用 `test/` 目录区分。Vitest 默认也不收集 `*.e2e-spec.ts`。
-- 请求测试从 `test/helpers/test-app.ts` 导入用 `test.extend()` 构建的 `test`。夹具有 `app`、`logs` 与 `database`，以及各文件可以覆盖的 `environment`、`controllers` 与 `template`；除 `logs` 外都是文件作用域。应用的配置只来自 `database` 与 `environment`（默认为空），不读 `process.env`，与 `main.ts` 同样经 `validateEnv()` 校验；`controllers` 中只供测试的控制器一同注册。应用与 `main.ts` 走同一套设置，只是不监听端口，用 `app.inject()` 发请求。
+- 请求测试从 `test/helpers/test-app.ts` 导入用 `test.extend()` 构建的 `test`。夹具有 `app`、`logs` 与 `database`，以及各文件可以覆盖的 `environment`、`controllers` 与 `template`；除 `logs` 外都是文件作用域。另有用例不用取的自动夹具 `failureLogs`，见下文的「测试输出」。应用的配置只来自 `database` 与 `environment`（默认为空），不读 `process.env`，与 `main.ts` 同样经 `validateEnv()` 校验；`controllers` 中只供测试的控制器一同注册。应用与 `main.ts` 走同一套设置，只是不监听端口，用 `app.inject()` 发请求。
 - 日志写进文件作用域的 `logCapture`。`logs` 是用例作用域的夹具，依赖 `app`，只取 `logs` 的用例也会先初始化应用；`logs.lines` 只含本用例开始之后写出的日志，每条解析为一个对象，`logs.requestUrls` 列出其中出现的 `req.url`。应用初始化时写出的日志在 `logCapture.lines` 中：
 
   ```ts
@@ -264,6 +264,11 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
     });
   });
   ```
+
+- 测试输出：用例通过时不输出日志，失败时给出诊断所需的证据，不用加调试代码重跑。
+  - 不配置 `test.reporters`：Vitest 在 AI 编程代理中运行时自动改用只报告失败用例的 `minimal` 报告器，在 GitHub Actions 中另加 `github-actions` 报告器；配置了 `reporters` 就不再按环境选择。
+  - 用例失败时，自动夹具 `failureLogs` 把本用例开始之后写出的日志逐条写到标准错误，失败报告把它们归在该用例名下；通过时不输出。断言只说明结果不符，500 这类错误的异常与堆栈在日志中。
+  - 断言状态码时把响应体作为第二个参数传入，如 `expect(response.statusCode, response.body).toBe(200)`，失败时一并显示：400 这类拒绝的原因只在响应体中，请求日志只记状态码。
 
 - 测试文件在模块顶层用 `test.override()` 改 `environment`、`controllers` 或 `template`；Vitest 不允许在 `describe` 中覆盖文件作用域的夹具。文件另需文件作用域的资源时，在模块顶层基于导入的 `test` 再 `extend()`，如 `database-stall.test.ts` 的 TCP 代理。分组用 `vite-plus/test` 的 `describe`，参数化用 `test.for`，它同时提供参数与夹具。
 - 文件中的用例共用一个应用与一个数据库，全部结束后按夹具依赖的逆序清理：先关闭应用，再删除数据库。应用设置或初始化失败时，`app` 夹具先关闭应用再抛出错误：夹具抛错时 Vitest 不执行它登记的 `onCleanup()`。

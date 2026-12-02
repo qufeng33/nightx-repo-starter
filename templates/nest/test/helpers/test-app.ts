@@ -74,4 +74,13 @@ export const test = baseTest
     },
   )
   // 本用例开始之后写出的日志。依赖 app：只取 logs 的用例也要先初始化应用，new Logger() 的日志才写进 logCapture。
-  .extend("logs", ({ app: _app, logCapture }) => new LogView(logCapture));
+  .extend("logs", ({ app: _app, logCapture }) => new LogView(logCapture))
+  // 用例失败时，把本用例开始之后写出的日志写到标准错误，通过时不输出：断言只说明结果不符，异常与堆栈这类原因记在
+  // 日志中。Vitest 的报告把这些输出列在该用例名下。auto 让每个用例都带上它；只依赖 logCapture，不用应用的用例不会
+  // 因此初始化应用。
+  .extend("failureLogs", { auto: true }, ({ logCapture, onTestFailed }) => {
+    const view = new LogView(logCapture);
+    onTestFailed(() => {
+      for (const line of view.lines) console.error(JSON.stringify(line));
+    });
+  });
