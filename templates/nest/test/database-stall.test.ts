@@ -25,12 +25,13 @@ test(
   async ({ app, proxy }) => {
     const pool = app.get<Database>(getDrizzleToken()).$client;
     // 先让连接池中有一条经代理的连接。
-    expect((await app.inject({ method: "GET", url: "/readyz" })).statusCode).toBe(200);
+    const before = await app.inject({ method: "GET", url: "/readyz" });
+    expect(before.statusCode, before.body).toBe(200);
     expect(pool.size).toBe(1);
 
     proxy.blackhole = true;
     const down = await app.inject({ method: "GET", url: "/readyz" });
-    expect(down.statusCode).toBe(503);
+    expect(down.statusCode, down.body).toBe(503);
     // 查询本身的时限到了，驱动发出的取消请求同样没有回音，5 秒后驱动关闭这条连接，它离开连接池。时限只在 HTTP
     // 一侧时，连接一直卡在查询上，留在连接池中却不能再用。
     await expect.poll(() => pool.size, { timeout: 10_000, interval: 50 }).toBe(0);

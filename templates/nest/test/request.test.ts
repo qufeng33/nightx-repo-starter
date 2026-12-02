@@ -33,13 +33,15 @@ const TRACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 
 describe("路由", () => {
   test("控制器的路由在 /api 下", async ({ app }) => {
-    expect((await app.inject({ method: "GET", url: "/api/fixture" })).statusCode).toBe(200);
-    expect((await app.inject({ method: "GET", url: "/fixture" })).statusCode).toBe(404);
+    const inside = await app.inject({ method: "GET", url: "/api/fixture" });
+    expect(inside.statusCode, inside.body).toBe(200);
+    const outside = await app.inject({ method: "GET", url: "/fixture" });
+    expect(outside.statusCode, outside.body).toBe(404);
   });
 
   test("/api 与探针以外的路径没有追踪 id，也不记请求日志", async ({ app, logs }) => {
     const response = await app.inject({ method: "GET", url: "/outside-api" });
-    expect(response.statusCode).toBe(404);
+    expect(response.statusCode, response.body).toBe(404);
     expect(response.headers["x-trace-id"]).toBeUndefined();
     expect(logs.requestUrls).not.toContain("/outside-api");
   });
@@ -52,7 +54,7 @@ describe("路由", () => {
       headers: { "content-type": "application/json" },
       payload: '{"oops"',
     });
-    expect(response.statusCode).toBe(400);
+    expect(response.statusCode, response.body).toBe(400);
     expect(logs.lines).toEqual([]);
   });
 });
@@ -143,7 +145,7 @@ describe("请求上下文与请求日志", () => {
     logs,
   }) => {
     const response = await app.inject({ method: "GET", url: "/api/fixture/error" });
-    expect(response.statusCode).toBe(500);
+    expect(response.statusCode, response.body).toBe(500);
     const lines = logs.lines.filter((line) => line.traceId === response.headers["x-trace-id"]);
 
     expect(lines).toContainEqual(
@@ -190,7 +192,7 @@ describe("请求上下文与请求日志", () => {
         payload,
       });
       const traceId = response.headers["x-trace-id"];
-      expect(response.statusCode).toBe(statusCode);
+      expect(response.statusCode, response.body).toBe(statusCode);
       expect(traceId).toMatch(TRACE_ID);
 
       const lines = logs.lines;
@@ -213,7 +215,7 @@ describe("请求上下文与请求日志", () => {
   // 控制器在 pino-http 之后执行，抛出的异常已有请求日志；原因带 type 时也不能当作在处理前被拒绝。
   test("控制器抛出的 HttpException 只有请求日志，原因带 type 时也一样", async ({ app, logs }) => {
     const response = await app.inject({ method: "GET", url: "/api/fixture/rejected" });
-    expect(response.statusCode).toBe(400);
+    expect(response.statusCode, response.body).toBe(400);
     expect(logs.lines).toEqual([
       expect.objectContaining({ level: "log", res: { statusCode: 400 } }),
     ]);

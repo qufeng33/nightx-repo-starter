@@ -8,7 +8,7 @@ const PROBES = ["/livez", "/readyz"];
 describe("健康检查", () => {
   test.for(PROBES)("%s 返回 200", async (url, { app }) => {
     const response = await app.inject({ method: "GET", url });
-    expect(response.statusCode).toBe(200);
+    expect(response.statusCode, response.body).toBe(200);
     expect(response.json()).toMatchObject({ status: "ok" });
   });
 
@@ -43,7 +43,8 @@ describe("就绪探针的数据库检查", () => {
 
   test("连接被数据库终止后，/readyz 仍返回 200", async ({ app, database }) => {
     // 先让连接池中有连接。
-    expect((await app.inject({ method: "GET", url: "/readyz" })).statusCode).toBe(200);
+    const before = await app.inject({ method: "GET", url: "/readyz" });
+    expect(before.statusCode, before.body).toBe(200);
     expect(await terminateConnections(database)).toBeGreaterThan(0);
     const response = await app.inject({ method: "GET", url: "/readyz" });
     expect(response.statusCode, response.body).toBe(200);
