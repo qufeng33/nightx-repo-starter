@@ -4,11 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# 同一个拉取请求有新提交时取消旧的运行。main 上正在进行的运行不取消；排队等待的运行只保留最新的一个。
+# 同一个拉取请求有新提交时取消旧的运行。推送到 main 与手动运行时，正在进行的运行不取消；排队等待的运行只保留最新的一个。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -16,11 +17,12 @@ concurrency:
 jobs:
   test:
     name: check 与 test（${{ matrix.os }}）
-    # 生成器支持 Linux 与 macOS，没有在 Windows 上验证，见根 README 的「环境要求」。
+    # 生成器支持 Linux 与 macOS，没有在 Windows 上验证，见根 README 的「环境要求」。拉取请求只在 Ubuntu 上运行，推送到 main
+    # 与手动运行时另在 macOS 上运行，理由见 CONTRIBUTING.md 的「CI」。
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:

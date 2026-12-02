@@ -57,7 +57,7 @@ pnpm build   # 构建 packages/create/dist，并把模板复制进去
 
 - **格式化与 lint：** 只在根目录的 `vite.config.ts` 中配置，写在 `packages/create` 的配置里不起作用。格式化覆盖整个仓库，三份配置的 `fmt` 相同，都按 Oxfmt 的默认分组排序导入；lint 与类型检查跳过模板，模板用自己的配置。三份配置开启同一套 lint 规则：正确性类，加上 ESLint 与 import 插件的 recommended、typescript-eslint 的 `strict-type-checked` 与 `stylistic-type-checked`；改动规则时三份一起改，只服务于某套模板的选项除外。
 - **提交前检查：** `pnpm install` 时安装 git hook。提交时对暂存的文件运行 `vp check --fix`，格式问题自动修正，lint 或类型错误使提交失败。
-- **CI：** 推送到 main 与拉取请求时，在 Ubuntu 与 macOS 上运行 `pnpm check` 与 `pnpm test`，并用 zizmor 检查工作流的安全问题，「CI 通过」汇总这些任务的结果；拉取请求另检查标题。
+- **CI：** 在 Ubuntu 上运行 `pnpm check` 与 `pnpm test`，推送到 main 与手动运行时另在 macOS 上运行；用 zizmor 检查工作流的安全问题，「CI 通过」汇总这些任务的结果；拉取请求另检查标题。与 create-vue、vite 不同，拉取请求不在 macOS 上运行：GitHub 的 macOS 运行器有时分配不到，任务没开始就被取消，挡住合并；它没有 Docker，只跑一部分测试，见下面的「端到端测试」。macOS 上的问题在合并后的运行中暴露。
 - **版本一致性：** 三个工作区中，同一个依赖、`overrides` 中同一个选择器与 `devEngines` 的版本必须相同；vite-plus 依赖的 `tsrs`、`vite` 等包，版本还要与已安装的 vite-plus 声明的相同。`pnpm check` 会检查这两项。升级时三处一起改。
 - **依赖更新：** Renovate 开拉取请求升级依赖，同一个依赖在三个工作区的升级放在同一个拉取请求中。vite-plus 的升级要在同一分支上补改 `catalog.vite` 与 `catalog.tsrs`，见模板 README 的「升级」一节。升级后按 [docs/upstream-issues.md](docs/upstream-issues.md) 复查该依赖的一节。
 - **端到端测试：** 打包后在系统临时目录中分别经 `npm exec` 与 `pnpm dlx` 生成项目，确认文件与模板一致，再在其中安装依赖、运行项目自己的命令；其余用例覆盖参数、目录状态与写入失败后的回滚。nest 项目还要用 node 直接运行构建产物，进程只带用例给出的环境变量。先做不需要数据库的检查：
@@ -80,7 +80,7 @@ pnpm build   # 构建 packages/create/dist，并把模板复制进去
 
 1. 从最新的 main 新建分支，在分支上提交。
 2. 推送分支，向 main 开拉取请求。一个拉取请求只做一件事。
-3. 合并前，「CI 通过」与「拉取请求标题」两个检查必须成功，分支必须包含 main 的最新提交（落后时在拉取请求页面点「更新分支」）。不要求审批。
+3. 合并前，「CI 通过」与「拉取请求标题」两个检查必须成功，分支必须包含 main 的最新提交（落后时在拉取请求页面点「更新分支」）。不要求审批。改动可能在 macOS 上表现不同时（路径、子进程、文件权限等），先用 `gh workflow run ci.yml --ref <分支>` 对分支手动运行 CI。
 4. 只能压缩合并。在仓库目录中运行：
 
    ```bash
