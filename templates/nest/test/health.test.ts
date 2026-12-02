@@ -65,10 +65,11 @@ describe("就绪探针的数据库检查", () => {
       await terminateConnections(database);
 
       const down = await app.inject({ method: "GET", url: "/readyz" });
-      expect(down.statusCode).toBe(503);
+      expect(down.statusCode, down.body).toBe(503);
       expect(down.json()).toMatchObject({ error: { database: { status: "down" } } });
       // 存活探针不检查数据库，否则数据库故障时 Kubernetes 会反复重启 Pod。
-      expect((await app.inject({ method: "GET", url: "/livez" })).statusCode).toBe(200);
+      const live = await app.inject({ method: "GET", url: "/livez" });
+      expect(live.statusCode, live.body).toBe(200);
 
       await allowConnections(true);
       // 建立连接失败后，连接池在后台重试，间隔最长 2 秒；重新连上之前的检查仍返回 503。
