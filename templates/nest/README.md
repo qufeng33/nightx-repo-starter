@@ -95,6 +95,7 @@ test/                   请求测试
 - `pnpm dev`、`pnpm start` 与 `pnpm db:migrate` 读取项目根目录的 `.env`，可由 `.env.example` 复制得到；环境中已设置的变量优先。直接运行 `node dist/main.mjs`、`node dist/migrate.mjs` 时不读取 `.env`，`ConfigModule` 自己也不读（`ignoreEnvFile`）。`.env` 由 Node.js 解析，规则与 dotenv 有差异：不支持 `KEY: value` 写法，引号内不支持转义的引号。找不到 `.env` 时，Node.js 向标准错误写一行文本 `.env not found. Continuing without it.`，它不是应用的日志。
 - 新加变量时，在 `envSchema` 中加一项。字符串变量写 `.min(1)` 或更严格的规则（如 `z.url()`、`z.enum()`），否则空字符串被当作合法值，`env.validation.test.ts` 会因此失败。自定义的错误消息不要写入变量的值：`validateEnv()` 原样输出消息，值可能是密钥。
 - 读取配置时注入 `ConfigService<EnvironmentVariables, true>`，用 `get("PORT", { infer: true })` 取值，所在模块导入 `ConfigModule`；不直接读 `process.env`。例外只在两个入口：`main.ts` 与 `migrate.ts` 的启动日志器在配置校验之前创建，直接取 `LOG_LEVEL`，见[日志](#日志)；`migrate.ts` 不创建 Nest 应用，直接用 `validateEnv()` 校验 `process.env`。泛型写在注入处：不写时 `get()` 接受任意键、返回 `any`；写成类型别名再注入时，别名只能用 `import type` 导入，启动时报找不到依赖，见[依赖注入](#依赖注入)。
+- 不用 `@nestjs/config` 的 `registerAs()` 定义分组的配置：它的工厂不接收参数，只能直接读 `process.env`，读到的是未经 `envSchema` 转换的字符串；请求测试中应用的配置不在 `process.env` 中，它也读不到，见[测试](#测试)。
 
 ## 后端约定
 
@@ -177,7 +178,7 @@ test/                   请求测试
 - `DATABASE_SSL` 为 `verify-ca` 或 `verify-full` 时，服务器证书按 Node.js 信任的根证书校验。Node.js 默认只信任自带的根证书，不读操作系统的证书库：数据库的证书由私有 CA 签发时，用 Node.js 的 `NODE_EXTRA_CA_CERTS` 环境变量指定 CA 证书文件；CA 已装进系统证书库（如容器镜像中）时，设置 `NODE_USE_SYSTEM_CA=1`。
 - 事务中空闲超过 60 秒（上一条语句已完成，下一条还没发出）时，服务器终止这条连接，事务回滚；连接池随后另建连接，照常使用。这是 PostgreSQL 的 `idle_in_transaction_session_timeout`，由 `connectionConfig()` 的 `idleInTransactionSessionTimeout` 在建立连接时设置，单条语句执行得再久也不受它限制。事务里不要等待外部调用这类耗时不定的操作，事务开着时一直占着行锁与连接。被终止时应用收到的错误只有 `connection is closed`，原因记在数据库服务器的日志中：`terminating connection due to idle-in-transaction timeout`。
 - 建立连接与在连接池中等待空闲连接，各自最多 30 秒，超时报错。连接池最多 10 个连接（驱动的默认值）；空闲 60 秒的连接关闭（驱动默认不关闭）：驱动不开 TCP keepalive，也没有开启它的选项，防火墙或 NAT 悄悄丢掉的空闲连接，取出后要等 TCP 超时才失败。驱动不支持 LISTEN/NOTIFY。连接池在 `onApplicationShutdown()` 中关闭，晚于停机前的等待，见[健康检查与停机](#健康检查与停机)。
-- 表结构写在 `src/database/schema.ts`，用 `drizzle-orm/pg-core` 的 `pgTable()` 定义；表之间的关系写在 `relations.ts`，用 Drizzle 1.0 的 `defineRelations()`，它只影响 `db.query` 的关系查询，外键仍写在表结构中。改动表结构后运行 `pnpm db:generate`，drizzle-kit 对照 `drizzle/` 中的快照生成新的迁移文件，迁移文件与快照一同提交。`drizzle.config.ts` 不写连接参数，drizzle-kit 只用来生成迁移：`drizzle-kit push` 不经迁移文件直接改库，不要用在共享的数据库上。
+- 表结构写在 `src/database/schema.ts`，用 `drizzle-orm/pg-core` 的 `pgTable()` 定义；表之间的关系写在 `relations.ts`，用 Drizzle 1.0 的 `defineRelations()`，它只影响 `db.query` 的关系查询，外键仍写在表结构中。改动表结构后运行 `pnpm db:generate`，drizzle-kit 对照 `drizzle/` 中的快照生成新的迁移文件，迁移文件与快照一同提交。`drizzle.config.ts` 不写连接参数，drizzle-kit 只用来生成迁移，不用它执行迁移：`drizzle-kit migrate` 不加锁，生产环境还要装上这个开发依赖；`drizzle-kit push` 不经迁移文件直接改库，不要用在共享的数据库上。
 - 已执行的迁移文件只增不改，要修正结构就再生成一个迁移：迁移器只按文件名判断哪些迁移已执行，不比对内容，改动不会执行，也不报错，数据库与仓库中的结构从此不一致。
 - 一次执行的全部待执行迁移在同一个事务中，其中一个失败时全部回滚。因此：
   - `CREATE INDEX CONCURRENTLY` 等不能在事务中执行的语句不写进迁移，在发布流程之外单独执行。
@@ -280,6 +281,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
   - 在模块顶层写 `test.override("template", "template1")` 时复制空库，应用启动时从头执行迁移，见 `migrations.test.ts`。用例另需一个库时，调用 `test/helpers/test-database.ts` 的 `createTestDatabase()`。
   - testcontainers 解析出的容器主机是回环地址时（Docker 在本机），PostgreSQL 容器的端口只绑定 127.0.0.1，不向局域网暴露测试库的固定密码。容器关闭了 `fsync` 等持久化设置以加快速度。全部测试结束后容器停止；测试进程异常退出时，由 testcontainers 启动的 Ryuk 容器清理。
   - 要模拟网络中断，让应用经 `test/helpers/tcp-proxy.ts` 的 TCP 代理连接数据库：`blackhole` 设为 `true` 时数据有去无回，查询既不返回也不报错。`database-stall.test.ts` 在模块顶层扩展文件作用域的 `proxy` 夹具，再用它的端口覆盖 `environment`。
+  - 本地与 CI 都由 testcontainers 启动数据库，不连接环境提供的数据库（如 GitLab CI 的 `services`）：测试会建库、删库、终止连接，变量指错时波及共用的库，PostgreSQL 的版本也要在两处维护。不用 PGlite：它在进程内运行，只有一个连接，验证不了多个连接之间的咨询锁、连接被数据库终止后的恢复与网络中断。
 - 请求测试需要 Docker。testcontainers 按 `DOCKER_HOST` 等环境变量找到 Docker，并推断测试进程连接容器端口用的主机；推断出的主机连不到容器时，用 `TESTCONTAINERS_HOST_OVERRIDE` 指定，见 testcontainers 文档的 [Configuration](https://node.testcontainers.org/configuration/)。例如 GitLab Runner 把 Docker-in-Docker 服务的 unix 套接字挂载进作业容器时，推断出的主机连不到这个服务，全局准备报 `Failed to connect to Reaper`；把 `TESTCONTAINERS_HOST_OVERRIDE` 设为该服务的别名（如 `docker`）后测试通过。这时主机不是回环地址，容器端口发布在 Docker-in-Docker 服务的网卡上，不在 Runner 主机的网卡上。
 - NestJS 的 `CapturingLogger` 收不到 pino 写出的日志，断言日志用 `logs`。
 

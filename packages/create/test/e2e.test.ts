@@ -121,7 +121,7 @@ function expectFailureInTest(result: RunResult, reason: string): void {
 }
 
 // vi.defineHelper 让断言失败指向测试中的调用处。先写函数声明再包装：oxlint 把内联回调中的 expect 误报为独立断言，
-// 见 docs/upstream-issues.md。
+// 见 docs/UPSTREAM-ISSUES.md。
 const expectFailure = vi.defineHelper(expectFailureInTest);
 
 /** git ls-files 列出的文件。逐行输出时，git 给非 ASCII 的文件名加引号并转义，所以用 -z 按 NUL 分隔。 */
