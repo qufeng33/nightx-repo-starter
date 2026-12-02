@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { getContainerRuntimeClient } from "testcontainers";
 import type { TestProject } from "vite-plus/test/node";
@@ -63,6 +64,9 @@ class LoopbackPostgreSqlContainer extends PostgreSqlContainer {
  * @returns 全部测试结束后停止容器的函数。测试进程异常退出时，容器由 testcontainers 的 Ryuk 清理。
  */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
+  // 不输出迁移的进度日志。这里在 Vitest 的主进程中运行，没有应用设置日志输出，Nest 的 Logger 默认向终端写带颜色的
+  // 文本。迁移失败时 runMigrations() 照样抛出错误。
+  Logger.overrideLogger(false);
   const container = await new LoopbackPostgreSqlContainer("postgres:18-alpine")
     // 测试数据用后即弃，关掉持久化以加快建库与写入，见 PostgreSQL 文档的「Non-Durable Settings」。
     .withEnvironment({ POSTGRES_INITDB_ARGS: "--no-sync" })
