@@ -95,6 +95,7 @@ test/                   请求测试
 - `pnpm dev`、`pnpm start` 与 `pnpm db:migrate` 读取项目根目录的 `.env`，可由 `.env.example` 复制得到；环境中已设置的变量优先。直接运行 `node dist/main.mjs`、`node dist/migrate.mjs` 时不读取 `.env`，`ConfigModule` 自己也不读（`ignoreEnvFile`）。`.env` 由 Node.js 解析，规则与 dotenv 有差异：不支持 `KEY: value` 写法，引号内不支持转义的引号。找不到 `.env` 时，Node.js 向标准错误写一行文本 `.env not found. Continuing without it.`，它不是应用的日志。
 - 新加变量时，在 `envSchema` 中加一项。字符串变量写 `.min(1)` 或更严格的规则（如 `z.url()`、`z.enum()`），否则空字符串被当作合法值，`env.validation.test.ts` 会因此失败。自定义的错误消息不要写入变量的值：`validateEnv()` 原样输出消息，值可能是密钥。
 - 读取配置时注入 `ConfigService<EnvironmentVariables, true>`，用 `get("PORT", { infer: true })` 取值，所在模块导入 `ConfigModule`；不直接读 `process.env`。例外只在两个入口：`main.ts` 与 `migrate.ts` 的启动日志器在配置校验之前创建，直接取 `LOG_LEVEL`，见[日志](#日志)；`migrate.ts` 不创建 Nest 应用，直接用 `validateEnv()` 校验 `process.env`。泛型写在注入处：不写时 `get()` 接受任意键、返回 `any`；写成类型别名再注入时，别名只能用 `import type` 导入，启动时报找不到依赖，见[依赖注入](#依赖注入)。
+- 不用 `@nestjs/config` 的 `registerAs()` 定义分组的配置：它的工厂不接收参数，只能直接读 `process.env`，读到的是未经 `envSchema` 转换的字符串；请求测试中应用的配置不在 `process.env` 中，它也读不到，见[测试](#测试)。
 
 ## 后端约定
 
@@ -177,7 +178,7 @@ test/                   请求测试
 - `DATABASE_SSL` 为 `verify-ca` 或 `verify-full` 时，服务器证书按 Node.js 信任的根证书校验。Node.js 默认只信任自带的根证书，不读操作系统的证书库：数据库的证书由私有 CA 签发时，用 Node.js 的 `NODE_EXTRA_CA_CERTS` 环境变量指定 CA 证书文件；CA 已装进系统证书库（如容器镜像中）时，设置 `NODE_USE_SYSTEM_CA=1`。
 - 事务中空闲超过 60 秒（上一条语句已完成，下一条还没发出）时，服务器终止这条连接，事务回滚；连接池随后另建连接，照常使用。这是 PostgreSQL 的 `idle_in_transaction_session_timeout`，由 `connectionConfig()` 的 `idleInTransactionSessionTimeout` 在建立连接时设置，单条语句执行得再久也不受它限制。事务里不要等待外部调用这类耗时不定的操作，事务开着时一直占着行锁与连接。被终止时应用收到的错误只有 `connection is closed`，原因记在数据库服务器的日志中：`terminating connection due to idle-in-transaction timeout`。
 - 建立连接与在连接池中等待空闲连接，各自最多 30 秒，超时报错。连接池最多 10 个连接（驱动的默认值）；空闲 60 秒的连接关闭（驱动默认不关闭）：驱动不开 TCP keepalive，也没有开启它的选项，防火墙或 NAT 悄悄丢掉的空闲连接，取出后要等 TCP 超时才失败。驱动不支持 LISTEN/NOTIFY。连接池在 `onApplicationShutdown()` 中关闭，晚于停机前的等待，见[健康检查与停机](#健康检查与停机)。
-- 表结构写在 `src/database/schema.ts`，用 `drizzle-orm/pg-core` 的 `pgTable()` 定义；表之间的关系写在 `relations.ts`，用 Drizzle 1.0 的 `defineRelations()`，它只影响 `db.query` 的关系查询，外键仍写在表结构中。改动表结构后运行 `pnpm db:generate`，drizzle-kit 对照 `drizzle/` 中的快照生成新的迁移文件，迁移文件与快照一同提交。`drizzle.config.ts` 不写连接参数，drizzle-kit 只用来生成迁移：`drizzle-kit push` 不经迁移文件直接改库，不要用在共享的数据库上。
+- 表结构写在 `src/database/schema.ts`，用 `drizzle-orm/pg-core` 的 `pgTable()` 定义；表之间的关系写在 `relations.ts`，用 Drizzle 1.0 的 `defineRelations()`，它只影响 `db.query` 的关系查询，外键仍写在表结构中。改动表结构后运行 `pnpm db:generate`，drizzle-kit 对照 `drizzle/` 中的快照生成新的迁移文件，迁移文件与快照一同提交。`drizzle.config.ts` 不写连接参数，drizzle-kit 只用来生成迁移，不用它执行迁移：`drizzle-kit migrate` 不加锁，生产环境还要装上这个开发依赖；`drizzle-kit push` 不经迁移文件直接改库，不要用在共享的数据库上。
 - 已执行的迁移文件只增不改，要修正结构就再生成一个迁移：迁移器只按文件名判断哪些迁移已执行，不比对内容，改动不会执行，也不报错，数据库与仓库中的结构从此不一致。
 - 一次执行的全部待执行迁移在同一个事务中，其中一个失败时全部回滚。因此：
   - `CREATE INDEX CONCURRENTLY` 等不能在事务中执行的语句不写进迁移，在发布流程之外单独执行。
@@ -247,7 +248,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 - `test.expect.requireAssertions` 让没有执行任何 `expect` 的用例失败，`node:assert` 的断言不计入；`test.allowOnly: false` 让 `.only` 在本地与 CI 都报错。
 - 请求测试就是 Nest 文档所说的端到端测试，不用其中的 `.e2e-spec` 后缀：typescript-starter 用这个后缀把端到端测试分开运行，另有只收集 `*.e2e-spec.ts` 的 `vitest.config.e2e.ts` 与 `test:e2e` 脚本；这里两类测试一起运行，用 `test/` 目录区分。Vitest 默认也不收集 `*.e2e-spec.ts`。
 - 请求测试从 `test/helpers/test-app.ts` 导入用 `test.extend()` 构建的 `test`。夹具有 `app`、`logs` 与 `database`，以及各文件可以覆盖的 `environment`、`controllers` 与 `template`；除 `logs` 外都是文件作用域。应用的配置只来自 `database` 与 `environment`（默认为空），不读 `process.env`，与 `main.ts` 同样经 `validateEnv()` 校验；`controllers` 中只供测试的控制器一同注册。应用与 `main.ts` 走同一套设置，只是不监听端口，用 `app.inject()` 发请求。
-- 日志写进文件作用域的 `logCapture`。`logs` 是用例作用域的夹具，依赖 `app`，只取 `logs` 的用例也会先初始化应用；`logs.lines` 只含本用例开始之后写出的日志，每条解析为一个对象，`logs.requestUrls` 列出其中出现的 `req.url`。应用初始化时写出的日志在 `logCapture.lines` 中：
+- 日志写进文件作用域的 `logCapture`。`logs` 是用例作用域的夹具，依赖 `app`，只取 `logs` 的用例也会先初始化应用；`logs.lines` 从本用例准备 `logs` 时起记录，不含应用初始化时的日志，每条解析为一个对象，`logs.requestUrls` 列出其中出现的 `req.url`。应用初始化时写出的日志在 `logCapture.lines` 中：
 
   ```ts
   import { expect } from "vite-plus/test";
@@ -265,8 +266,14 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
   });
   ```
 
+- 测试输出：只显示失败用例的输出，给出诊断所需的证据，不用加调试代码重跑。
+  - `logCapture` 收下每条日志时，同时把它交给 `console.log`。`vite.config.ts` 中 `test.silent` 设为 `"passed-only"`，Vitest 只显示失败用例的 console 输出，列在该用例名下，包括应用初始化、`beforeEach` 与 `afterEach` 中写出的日志。断言只说明结果不符，500 这类错误的异常与堆栈在日志中。
+  - `"passed-only"` 对全部测试生效：通过的用例中写的 `console.log` 也不显示，调试时加 `--silent=false`；重试后通过的用例不显示失败那次的输出；有用例失败的文件还会显示文件级的输出，如关闭应用时的日志。
+  - 不配置 `test.reporters`：Vitest 在 AI 编程代理中运行时自动改用只报告失败用例的 `minimal` 报告器，在 GitHub Actions 中另加 `github-actions` 报告器；配置了 `reporters` 就不再按环境选择。
+  - 断言状态码时把响应体作为第二个参数传入，如 `expect(response.statusCode, response.body).toBe(200)`，失败时一并显示响应体中的错误细节：控制器抛出的 400 这类异常，请求日志只记状态码。
+
 - 测试文件在模块顶层用 `test.override()` 改 `environment`、`controllers` 或 `template`；Vitest 不允许在 `describe` 中覆盖文件作用域的夹具。文件另需文件作用域的资源时，在模块顶层基于导入的 `test` 再 `extend()`，如 `database-stall.test.ts` 的 TCP 代理。分组用 `vite-plus/test` 的 `describe`，参数化用 `test.for`，它同时提供参数与夹具。
-- 文件中的用例共用一个应用与一个数据库，全部结束后按夹具依赖的逆序清理：先关闭应用，再删除数据库。应用设置或初始化失败时，`app` 夹具先关闭应用再抛出错误：夹具抛错时 Vitest 不执行它登记的 `onCleanup()`。
+- 文件中的用例共用一个应用与一个数据库，按顺序执行，不用 `test.concurrent`：`logs` 按写出的先后截取日志，Vitest 也按当前执行的用例归属 console 输出，并发时会混入其他用例的日志，失败报告也可能把日志列在别的用例名下。全部结束后按夹具依赖的逆序清理：先关闭应用，再删除数据库。应用设置或初始化失败时，`app` 夹具先关闭应用再抛出错误：夹具抛错时 Vitest 不执行它登记的 `onCleanup()`。
 - 用例中的 spy 用 `using` 声明（`using spy = vi.spyOn(...)`），离开所在的块时自动还原；夹具中创建的 spy 在 `onCleanup()` 中还原。文件中的用例共用一个应用，没有还原的 spy 会留给后面的用例。不开 Vitest 的 `restoreMocks`：它在每个用例之前还原全部 spy，文件作用域夹具中的 spy 从第二个用例起就失效。
 - 每个文件只有一个应用：nestjs-pino 在模块级只保留一个 pino-http 实例，同一进程里的第二个应用仍把请求日志写进第一个应用的 `logCapture`；靠 Vitest 默认的按文件隔离，不同文件的应用才不会串用，所以不要设置 `isolate: false`。
 - oxlint 的 Vitest 插件对全部 `*.test.ts` 开启。请求测试从 `test/helpers/test-app.ts` 导入扩展后的 `test`，插件不能跨模块追踪，认不出其中的测试调用：用例中的 `expect` 会被误报为 `no-standalone-expect`，所以 `test/` 中关掉这条规则；聚焦、禁用、重复的用例标题、无断言与条件断言在 `test/` 中也查不出，其中 `.only` 与没有断言的用例由上面两项运行时检查拦住。不依赖识别测试调用的规则在 `test/` 中照常生效，如漏写匹配器、`expect.poll()` 没有 `await`、`vi.mock()` 不在模块顶层。
@@ -274,6 +281,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
   - 在模块顶层写 `test.override("template", "template1")` 时复制空库，应用启动时从头执行迁移，见 `migrations.test.ts`。用例另需一个库时，调用 `test/helpers/test-database.ts` 的 `createTestDatabase()`。
   - testcontainers 解析出的容器主机是回环地址时（Docker 在本机），PostgreSQL 容器的端口只绑定 127.0.0.1，不向局域网暴露测试库的固定密码。容器关闭了 `fsync` 等持久化设置以加快速度。全部测试结束后容器停止；测试进程异常退出时，由 testcontainers 启动的 Ryuk 容器清理。
   - 要模拟网络中断，让应用经 `test/helpers/tcp-proxy.ts` 的 TCP 代理连接数据库：`blackhole` 设为 `true` 时数据有去无回，查询既不返回也不报错。`database-stall.test.ts` 在模块顶层扩展文件作用域的 `proxy` 夹具，再用它的端口覆盖 `environment`。
+  - 本地与 CI 都由 testcontainers 启动数据库，不连接环境提供的数据库（如 GitLab CI 的 `services`）：测试会建库、删库、终止连接，变量指错时波及共用的库，PostgreSQL 的版本也要在两处维护。不用 PGlite：它在进程内运行，只有一个连接，验证不了多个连接之间的咨询锁、连接被数据库终止后的恢复与网络中断。
 - 请求测试需要 Docker。testcontainers 按 `DOCKER_HOST` 等环境变量找到 Docker，并推断测试进程连接容器端口用的主机；推断出的主机连不到容器时，用 `TESTCONTAINERS_HOST_OVERRIDE` 指定，见 testcontainers 文档的 [Configuration](https://node.testcontainers.org/configuration/)。例如 GitLab Runner 把 Docker-in-Docker 服务的 unix 套接字挂载进作业容器时，推断出的主机连不到这个服务，全局准备报 `Failed to connect to Reaper`；把 `TESTCONTAINERS_HOST_OVERRIDE` 设为该服务的别名（如 `docker`）后测试通过。这时主机不是回环地址，容器端口发布在 Docker-in-Docker 服务的网卡上，不在 Runner 主机的网卡上。
 - NestJS 的 `CapturingLogger` 收不到 pino 写出的日志，断言日志用 `logs`。
 
