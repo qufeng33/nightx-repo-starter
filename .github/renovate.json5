@@ -26,5 +26,11 @@
       matchPackageNames: ["tsrs", "@voidzero-dev/vite-plus-core"],
       enabled: false,
     },
+    {
+      // drizzle 把分支上的构建发布成带提交哈希的预发布版本，如 1.0.0-rc.5-ab785fc。按 semver，它排在 1.0.0-rc.6
+      // 之后，会被当成升级，所以只接受正式版与 beta.N、rc.N 预发布。
+      matchPackageNames: ["drizzle-orm", "drizzle-kit"],
+      allowedVersions: "/^\\d+\\.\\d+\\.\\d+(-(beta|rc)\\.\\d+)?$/",
+    },
   ],
 }
