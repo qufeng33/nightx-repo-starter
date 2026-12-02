@@ -164,10 +164,7 @@ export default defineConfig({
         },
       },
       {
-        // 单元测试直接从 vite-plus/test 导入 test，Vitest 插件能追踪其中的测试调用。请求测试从 test/helpers 导入扩展后的
-        // test，插件不能跨模块追踪：开启后用例中的 expect 被误报为 no-standalone-expect，聚焦、禁用、重复标题与无断言
-        // 也查不出，所以只对 src/ 中的测试开启。
-        files: ["src/**/*.test.ts"],
+        files: ["**/*.test.ts"],
         plugins: ["vitest"],
         rules: {
           // Vitest 插件 recommended 的 17 条。正确性类的 Vitest 规则也由 categories 开启。
@@ -190,6 +187,14 @@ export default defineConfig({
           "vitest/valid-expect-in-promise": "error",
           "vitest/valid-title": "error",
         },
+      },
+      {
+        // 请求测试从 test/helpers/test-app.ts 导入扩展后的 test，Vitest 插件不能跨模块追踪，认不出其中的测试调用：用例中的
+        // expect 被误报为独立断言，所以关掉这条。依赖识别测试调用的规则（聚焦、禁用、重复的用例标题、无断言、条件断言）
+        // 在这些文件中查不出问题，见 README 的「测试」。
+        files: ["test/**/*.test.ts"],
+        plugins: ["vitest"],
+        rules: { "vitest/no-standalone-expect": "off" },
       },
       {
         // Vitest 的非对称匹配器（如 expect.any()、expect.objectContaining()）返回 any，用作对象属性值时触发这条规则。

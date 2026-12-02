@@ -46,7 +46,6 @@ describe("路由", () => {
 
   // 请求体解析器对所有路径生效，/api 以外的路径同样返回 400；没有上下文，AllExceptionsFilter 不记。
   test("/api 以外的路径请求体无法解析时，也不记日志", async ({ app, logs }) => {
-    const start = logs.lines.length;
     const response = await app.inject({
       method: "POST",
       url: "/outside-api",
@@ -54,7 +53,7 @@ describe("路由", () => {
       payload: '{"oops"',
     });
     expect(response.statusCode).toBe(400);
-    expect(logs.lines.slice(start)).toEqual([]);
+    expect(logs.lines).toEqual([]);
   });
 });
 
@@ -184,7 +183,6 @@ describe("请求上下文与请求日志", () => {
   ])(
     "请求体被解析器拒绝、返回 $statusCode 时仍有 X-Trace-Id，日志只有 AllExceptionsFilter 的一条，不含请求体",
     async ({ statusCode, type, payload }, { app, logs }) => {
-      const start = logs.lines.length;
       const response = await app.inject({
         method: "POST",
         url: "/api/invalid-body?page=2",
@@ -195,7 +193,7 @@ describe("请求上下文与请求日志", () => {
       expect(response.statusCode).toBe(statusCode);
       expect(traceId).toMatch(TRACE_ID);
 
-      const lines = logs.lines.slice(start);
+      const lines = logs.lines;
       expect(lines).toEqual([
         expect.objectContaining({
           level: "log",
@@ -214,10 +212,9 @@ describe("请求上下文与请求日志", () => {
 
   // 控制器在 pino-http 之后执行，抛出的异常已有请求日志；原因带 type 时也不能当作在处理前被拒绝。
   test("控制器抛出的 HttpException 只有请求日志，原因带 type 时也一样", async ({ app, logs }) => {
-    const start = logs.lines.length;
     const response = await app.inject({ method: "GET", url: "/api/fixture/rejected" });
     expect(response.statusCode).toBe(400);
-    expect(logs.lines.slice(start)).toEqual([
+    expect(logs.lines).toEqual([
       expect.objectContaining({ level: "log", res: { statusCode: 400 } }),
     ]);
   });
