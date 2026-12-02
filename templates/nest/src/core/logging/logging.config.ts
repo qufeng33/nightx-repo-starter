@@ -16,11 +16,11 @@ function contextFields(cls: ClsService<AppContext>): { traceId?: string; clientI
 }
 
 /**
- * pino-http 只处理 /api 下的请求与两个探针。其中只记有上下文的请求，即 `setupApplication()` 为之建立了上下文的
- * /api 下的请求，探针不记。pino-http 在请求进入时调用它，此时上下文中间件已经执行过。
+ * 是否记请求日志：只记有上下文的请求，即 `setupApplication()` 为之建立了上下文的 /api 下的请求；
+ * 探针没有上下文，不记。
  */
-function hasNoContext(cls: ClsService): boolean {
-  return !cls.isActive();
+export function shouldLogRequest(cls: ClsService): boolean {
+  return cls.isActive();
 }
 
 function requestLogLevel(
@@ -95,7 +95,7 @@ export function createLoggerParams(
     // pino-http 之后执行的代码写的日志带它绑定的 req，字段同请求日志。不开 quietReqLogger：开启后这些日志的 req
     // 换成一个与 traceId 相同的 reqId，看不出是哪个接口。
     mixin: () => contextFields(cls),
-    autoLogging: { ignore: () => hasNoContext(cls) },
+    autoLogging: { ignore: () => !shouldLogRequest(cls) },
     customLogLevel: requestLogLevel,
     serializers: requestLogSerializers,
   };
