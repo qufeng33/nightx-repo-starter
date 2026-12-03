@@ -1,5 +1,6 @@
 import type { Type } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import { getDrizzleToken } from "@nestjs/drizzle";
 import { type NestNodeApplication, NodeAdapter } from "@nestjs/platform-node";
 import { Test } from "@nestjs/testing";
 import { ClsService } from "nestjs-cls";
@@ -10,13 +11,14 @@ import { AppModule } from "#/app.module.ts";
 import { nodeAdapterOptions, setupApplication } from "#/app.setup.ts";
 import { type EnvironmentVariables, validateEnv } from "#/core/config/env.validation.ts";
 import { createLoggerParams } from "#/core/logging/logging.config.ts";
+import type { Database } from "#/database/database.ts";
 
 import { LogCapture, LogView } from "./log-capture.ts";
 import { TEMPLATE_DATABASE, createTestDatabase } from "./test-database.ts";
 
 /**
- * 带 `app`、`logs` 与 `database` 三个夹具的 `test`。应用的配置只来自 `database` 与 `environment`，与
- * `main.ts` 走同一套设置，只是不监听端口（用 `app.inject()` 发请求），日志写进 `logCapture`。
+ * 请求测试用的 `test`。每个用例开始前清理本文件的测试库，用例从空的业务表开始。应用的配置只来自 `database` 与
+ * `environment`，与 `main.ts` 走同一套设置，只是不监听端口（用 `app.inject()` 发请求），日志写进 `logCapture`。
  *
  * 每个测试文件在模块顶层用 `test.override()` 改 `environment`、`controllers` 或 `template`，文件中的用例共用
  * 一个应用与一个数据库，全部结束后关闭：nestjs-pino 在模块级只保留一个 pino-http 实例，同一进程里的第二个应用
@@ -29,15 +31,17 @@ export const test = baseTest
   .extend("environment", { scope: "file" }, {} as NodeJS.ProcessEnv)
   // 只供测试的控制器，与 AppModule 一同注册。
   .extend("controllers", { scope: "file" }, [] as Type[])
-  // database 夹具复制的库，默认是执行过迁移的模板库，应用启动时没有待执行的迁移；template1 是空库，应用启动时
+  // testDatabase 复制的库，默认是执行过迁移的模板库，应用启动时没有待执行的迁移；template1 是空库，应用启动时
   // 从头执行迁移。
   .extend("template", { scope: "file" }, TEMPLATE_DATABASE)
-  .extend("database", { scope: "file" }, async ({ template }, { onCleanup }) => {
-    const { database, drop } = await createTestDatabase(template);
+  .extend("testDatabase", { scope: "file" }, async ({ template }, { onCleanup }) => {
+    const testDatabase = await createTestDatabase(template);
     // 应用关闭之后才删除。
-    onCleanup(drop);
-    return database;
+    onCleanup(testDatabase.drop);
+    return testDatabase;
   })
+  // 连接本文件测试库的环境变量。
+  .extend("database", { scope: "file" }, ({ testDatabase }) => testDatabase.database)
   .extend(
     "app",
     { scope: "file" },
@@ -73,6 +77,13 @@ export const test = baseTest
       return app;
     },
   )
+  // 应用注入的数据库，用来在用例中准备与查询数据。
+  .extend("db", { scope: "file" }, ({ app }) => app.get<Database>(getDrizzleToken()))
+  // 每个用例开始前清理测试库，早于所有 beforeEach：自动夹具在第一个 beforeEach 执行前解析。依赖 app：应用先初始化
+  // （如执行迁移）再清理，每个用例的起点相同。清理失败时用例失败。
+  .extend("resetDatabase", { auto: true }, async ({ app: _app, testDatabase }) => {
+    await testDatabase.reset();
+  })
   // 从本用例准备 logs 时起写出的日志。依赖 app，所以不含应用初始化时的；只取 logs 的用例也要先初始化应用，
   // new Logger() 的日志才写进 logCapture。
   .extend("logs", ({ app: _app, logCapture }) => new LogView(logCapture));

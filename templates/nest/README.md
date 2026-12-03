@@ -59,7 +59,7 @@ src/
   modules/              功能模块
     health/             健康检查
 test/                   请求测试
-  helpers/              创建测试应用与测试数据库、收集日志、模拟网络中断的 TCP 代理
+  helpers/              创建测试应用、创建与清理测试数据库、收集日志、模拟网络中断的 TCP 代理
 ```
 
 - 依赖方向是 `src/modules` → `src/database` → `src/core`：`src/core` 不能导入 `src/database` 与 `src/modules`，`src/database` 不能导入 `src/modules`，lint 报错拦截。
@@ -177,7 +177,7 @@ test/                   请求测试
 - 连接参数由 `connectionConfig()` 取自 `DATABASE_*` 变量，每一项都显式传入：驱动遇到没传的项（以及端口 0 这类假值）会改读 `PGHOST`、`PGPORT`、`PGUSER`、`PGPASSWORD`、`PGDATABASE`。会话时区固定为 UTC，不随数据库服务器的设置变化。
 - `DATABASE_SSL` 为 `verify-ca` 或 `verify-full` 时，服务器证书按 Node.js 信任的根证书校验。Node.js 默认只信任自带的根证书，不读操作系统的证书库：数据库的证书由私有 CA 签发时，用 Node.js 的 `NODE_EXTRA_CA_CERTS` 环境变量指定 CA 证书文件；CA 已装进系统证书库（如容器镜像中）时，设置 `NODE_USE_SYSTEM_CA=1`。
 - 事务中空闲超过 60 秒（上一条语句已完成，下一条还没发出）时，服务器终止这条连接，事务回滚；连接池随后另建连接，照常使用。这是 PostgreSQL 的 `idle_in_transaction_session_timeout`，由 `connectionConfig()` 的 `idleInTransactionSessionTimeout` 在建立连接时设置，单条语句执行得再久也不受它限制。事务里不要等待外部调用这类耗时不定的操作，事务开着时一直占着行锁与连接。被终止时应用收到的错误只有 `connection is closed`，原因记在数据库服务器的日志中：`terminating connection due to idle-in-transaction timeout`。
-- 建立连接与在连接池中等待空闲连接，各自最多 30 秒，超时报错。连接池最多 10 个连接（驱动的默认值）；空闲 60 秒的连接关闭（驱动默认不关闭）：驱动不开 TCP keepalive，也没有开启它的选项，防火墙或 NAT 悄悄丢掉的空闲连接，取出后要等 TCP 超时才失败。驱动不支持 LISTEN/NOTIFY。连接池在 `onApplicationShutdown()` 中关闭，晚于停机前的等待，见[健康检查与停机](#健康检查与停机)。
+- 建立连接与在连接池中等待空闲连接，各自最多 30 秒，超时报错。连接池最多 10 个连接（`database.config.ts` 中的常量 `DATABASE_POOL_MAX`，与驱动的默认值相同）；空闲 60 秒的连接关闭（驱动默认不关闭）：驱动不开 TCP keepalive，也没有开启它的选项，防火墙或 NAT 悄悄丢掉的空闲连接，取出后要等 TCP 超时才失败。驱动不支持 LISTEN/NOTIFY。连接池在 `onApplicationShutdown()` 中关闭，晚于停机前的等待，见[健康检查与停机](#健康检查与停机)。
 - 表结构写在 `src/database/schema.ts`，用 `drizzle-orm/pg-core` 的 `pgTable()` 定义；表之间的关系写在 `relations.ts`，用 Drizzle 1.0 的 `defineRelations()`，它只影响 `db.query` 的关系查询，外键仍写在表结构中。改动表结构后运行 `pnpm db:generate`，drizzle-kit 对照 `drizzle/` 中的快照生成新的迁移文件，迁移文件与快照一同提交。`drizzle.config.ts` 不写连接参数，drizzle-kit 只用来生成迁移，不用它执行迁移：`drizzle-kit migrate` 不加锁，生产环境还要装上这个开发依赖；`drizzle-kit push` 不经迁移文件直接改库，不要用在共享的数据库上。
 - 已执行的迁移文件只增不改，要修正结构就再生成一个迁移：迁移器只按文件名判断哪些迁移已执行，不比对内容，改动不会执行，也不报错，数据库与仓库中的结构从此不一致。
 - 一次执行的全部待执行迁移在同一个事务中，其中一个失败时全部回滚。因此：
@@ -243,12 +243,12 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 
 ## 测试
 
-- 单元测试命名为 `*.test.ts`，放在被测源码旁边；请求测试放在 `test/`，同样命名为 `*.test.ts`。`vite.config.ts` 的 `test.projects` 把它们分成两组：`unit` 是 `src/` 中的单元测试，`integration` 是 `test/` 中的请求测试。`pnpm test` 运行两组；`pnpm test --project unit` 只运行单元测试，不需要 Docker。
+- 单元测试命名为 `*.test.ts`，放在被测源码旁边；启动应用或连接数据库的测试放在 `test/`，同样命名为 `*.test.ts`，其中经 HTTP 发请求的称为请求测试。`vite.config.ts` 的 `test.projects` 把它们分成两组：`unit` 是 `src/` 中的单元测试，`integration` 是 `test/` 中的测试。`pnpm test` 运行两组；`pnpm test --project unit` 只运行单元测试，不需要 Docker。
 - `unit` 与 `integration` 两组继承 `vite.config.ts` 中 `test` 的设置，如 `setupFiles` 与下一条的两项检查：Vitest 5 的内联项目默认继承，不写 `extends: true`。
 - `test.expect.requireAssertions` 让没有执行任何 `expect` 的用例失败，`node:assert` 的断言不计入；`test.allowOnly: false` 让 `.only` 在本地与 CI 都报错。
-- 请求测试就是 Nest 文档所说的端到端测试，不用其中的 `.e2e-spec` 后缀：typescript-starter 用这个后缀把端到端测试分开运行，另有只收集 `*.e2e-spec.ts` 的 `vitest.config.e2e.ts` 与 `test:e2e` 脚本；这里两类测试一起运行，用 `test/` 目录区分。Vitest 默认也不收集 `*.e2e-spec.ts`。
-- 请求测试从 `test/helpers/test-app.ts` 导入用 `test.extend()` 构建的 `test`。夹具有 `app`、`logs` 与 `database`，以及各文件可以覆盖的 `environment`、`controllers` 与 `template`；除 `logs` 外都是文件作用域。应用的配置只来自 `database` 与 `environment`（默认为空），不读 `process.env`，与 `main.ts` 同样经 `validateEnv()` 校验；`controllers` 中只供测试的控制器一同注册。应用与 `main.ts` 走同一套设置，只是不监听端口，用 `app.inject()` 发请求。
-- 日志写进文件作用域的 `logCapture`。`logs` 是用例作用域的夹具，依赖 `app`，只取 `logs` 的用例也会先初始化应用；`logs.lines` 从本用例准备 `logs` 时起记录，不含应用初始化时的日志，每条解析为一个对象，`logs.requestUrls` 列出其中出现的 `req.url`。应用初始化时写出的日志在 `logCapture.lines` 中：
+- 请求测试就是 Nest 文档所说的端到端测试，不用其中的 `.e2e-spec` 后缀：typescript-starter 用这个后缀把端到端测试分开运行，另有只收集 `*.e2e-spec.ts` 的 `vitest.config.e2e.ts` 与 `test:e2e` 脚本；这里两类测试一起运行，用 `test/` 目录区分。Vitest 默认也不收集 `*.e2e-spec.ts`。组名用 `integration`，不用 `e2e`：这一组还有不经应用、直接测数据库的测试，如 `database-reset.test.ts`；Vitest 文档也把连接真实数据库的测试称为集成测试；端到端这个名字留给在真实端口上运行构建产物或浏览器的测试。
+- 请求测试从 `test/helpers/test-app.ts` 导入用 `test.extend()` 构建的 `test`。夹具有 `app`、`db`、`logs`、`database` 与 `testDatabase`，以及各文件可以覆盖的 `environment`、`controllers` 与 `template`；除 `logs` 外都是文件作用域。`db` 是应用注入的数据库，用来在用例中准备与查询数据。每个用例开始前，自动夹具 `resetDatabase` 清理测试库，见下文的「数据隔离」。应用的配置只来自 `database` 与 `environment`（默认为空），不读 `process.env`，与 `main.ts` 同样经 `validateEnv()` 校验；`controllers` 中只供测试的控制器一同注册。应用与 `main.ts` 走同一套设置，只是不监听端口，用 `app.inject()` 发请求。
+- 日志写进文件作用域的 `logCapture`。`logs` 是用例作用域的夹具，依赖 `app`；`logs.lines` 从本用例准备 `logs` 时起记录，不含应用初始化时的日志，每条解析为一个对象，`logs.requestUrls` 列出其中出现的 `req.url`。应用初始化时写出的日志在 `logCapture.lines` 中：
 
   ```ts
   import { expect } from "vite-plus/test";
@@ -277,11 +277,26 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 - 用例中的 spy 用 `using` 声明（`using spy = vi.spyOn(...)`），离开所在的块时自动还原；夹具中创建的 spy 在 `onCleanup()` 中还原。文件中的用例共用一个应用，没有还原的 spy 会留给后面的用例。不开 Vitest 的 `restoreMocks`：它在每个用例之前还原全部 spy，文件作用域夹具中的 spy 从第二个用例起就失效。
 - 每个文件只有一个应用：nestjs-pino 在模块级只保留一个 pino-http 实例，同一进程里的第二个应用仍把请求日志写进第一个应用的 `logCapture`；靠 Vitest 默认的按文件隔离，不同文件的应用才不会串用，所以不要设置 `isolate: false`。
 - oxlint 的 Vitest 插件对全部 `*.test.ts` 开启。请求测试从 `test/helpers/test-app.ts` 导入扩展后的 `test`，插件不能跨模块追踪，认不出其中的测试调用：用例中的 `expect` 会被误报为 `no-standalone-expect`，所以 `test/` 中关掉这条规则；聚焦、禁用、重复的用例标题、无断言与条件断言在 `test/` 中也查不出，其中 `.only` 与没有断言的用例由上面两项运行时检查拦住。不依赖识别测试调用的规则在 `test/` 中照常生效，如漏写匹配器、`expect.poll()` 没有 `await`、`vi.mock()` 不在模块顶层。
-- 请求测试的数据库由 `integration` 组的全局准备 `test/helpers/global-setup.ts` 提供：它用 testcontainers 启动一个 PostgreSQL 15 容器（应用支持的最低版本，测试中用到更高版本才有的特性时报错），执行迁移得到模板库 `app_template`。每个测试文件的 `database` 夹具从模板库复制一个新库，值是连接它的 `DATABASE_*` 变量；应用连接这个库，启动时没有待执行的迁移。文件结束时先关闭应用，再删除库。删除不加 `FORCE`：测试打开的连接没有关闭时，删除等待约 5 秒后失败，没关闭的连接由此暴露。
+- 请求测试的数据库由 `integration` 组的全局准备 `test/helpers/global-setup.ts` 提供：它用 testcontainers 启动一个 PostgreSQL 15 容器（应用支持的最低版本，测试中用到更高版本才有的特性时报错），执行迁移得到模板库 `app_template`。每个测试文件的 `testDatabase` 夹具用 `test/helpers/test-database.ts` 的 `createTestDatabase()` 从模板库复制一个新库，`database` 是连接它的 `DATABASE_*` 变量；应用连接这个库，启动时没有待执行的迁移。文件结束时先关闭应用，再关闭清理用的连接并删除库。删除不加 `FORCE`：测试打开的连接没有关闭时，删除等待约 5 秒后失败，没关闭的连接由此暴露。
   - 在模块顶层写 `test.override("template", "template1")` 时复制空库，应用启动时从头执行迁移，见 `migrations.test.ts`。用例另需一个库时，调用 `test/helpers/test-database.ts` 的 `createTestDatabase()`。
   - testcontainers 解析出的容器主机是回环地址时（Docker 在本机），PostgreSQL 容器的端口只绑定 127.0.0.1，不向局域网暴露测试库的固定密码。容器关闭了 `fsync` 等持久化设置以加快速度。全部测试结束后容器停止；测试进程异常退出时，由 testcontainers 启动的 Ryuk 容器清理。
   - 要模拟网络中断，让应用经 `test/helpers/tcp-proxy.ts` 的 TCP 代理连接数据库：`blackhole` 设为 `true` 时数据有去无回，查询既不返回也不报错。`database-stall.test.ts` 在模块顶层扩展文件作用域的 `proxy` 夹具，再用它的端口覆盖 `environment`。
   - 本地与 CI 都由 testcontainers 启动数据库，不连接环境提供的数据库（如 GitLab CI 的 `services`）：测试会建库、删库、终止连接，变量指错时波及共用的库，PostgreSQL 的版本也要在两处维护。不用 PGlite：它在进程内运行，只有一个连接，验证不了多个连接之间的咨询锁、连接被数据库终止后的恢复与网络中断。
+  - 全局准备按 `integration` 组解析后的 `maxWorkers` 设置容器的 `max_connections`：每个工作进程同时只运行一个测试文件，文件最多占用应用连接池的 `DATABASE_POOL_MAX` 个连接、清理用的 `RESET_POOL_MAX` 个连接，加上用例与夹具直接开的连接，见 `global-setup.ts` 的 `maxConnections()`。用例要同时另开更多连接时，同步改这个函数；连接不够时新连接报 `too many clients already`。上限不低于 PostgreSQL 的默认值 100：共享锁表的大小与它成正比，迁移与清理都在一个事务中锁住全部表与索引，上限过低时表多的库报 `out of shared memory`。
+- 数据隔离：每个用例开始前，自动夹具 `resetDatabase` 清理本文件的测试库，用例从空的业务表开始。自动夹具早于所有 `beforeEach` 执行；它依赖 `app`，应用先初始化（如执行迁移）再清理，每个用例的起点相同。清理的是表中的数据，应用内存中的状态（如缓存）不随之重置。约定：
+  - 用例不依赖其他用例写入的数据，也不依赖 id 的具体值：序列不重置，用插入返回的行定位数据。
+  - 准备数据放在 `beforeEach` 或用例中：`beforeAll` 写入的数据在第一个用例开始前就被清理。各用例共用的基础数据由迁移写入，所在的表加进 `PRESERVED_TABLES`，测试不修改它们。
+  - 业务表放在 `public` 以外的模式中时，把模式加进 `APP_SCHEMAS`，名字按 SQL 的写法，含大写字母的加双引号。
+  - 后台工作（如定时任务）在测试中关掉。测它的用例显式触发，并在用例结束前等到写入完成，否则写入可能在下一个用例的清理之后才完成，留给下一个用例。
+- 清理的做法：`createTestDatabase()` 返回的 `reset()` 在一个事务中把 `APP_SCHEMAS`（默认只有 `public`）中的普通表与分区的叶子表逐表 `DELETE`，表结构、序列、迁移记录（在 `drizzle` 模式中）与 `PRESERVED_TABLES` 中的表不变。删除前把本事务的 `session_replication_role` 设为 `replica`：外键检查与普通触发器不执行，删除不必按外键排序；设为 `ENABLE ALWAYS` 或 `ENABLE REPLICA` 的触发器照常执行。
+  - 清理是 `createTestDatabase()` 返回的对象的方法，只有测试建的库能清理。
+  - 设置 `session_replication_role` 要求有权设置这个参数的角色，如超级用户；testcontainers 的默认账号就是超级用户。
+  - 清理范围在全局准备中检查一次：模板库迁移完成后，`checkResetScope()` 检查 `APP_SCHEMAS` 中的模式都存在、`PRESERVED_TABLES` 中的都是已有的表，不清理的表（排除清单中的表、`APP_SCHEMAS` 以外的表）没有外键引用要清理的表：`replica` 下外键检查不执行，删除后会留下悬空的引用。不通过时全部测试不运行。每个用例清理时不重复检查，用例运行中自己建的表不在检查之内。
+  - 清理失败时一行也不删，用例失败，消息带库名与原因。
+  - 不用 `TRUNCATE`：它给每张表换新的数据文件，有没有数据耗时都随表数增长。在模板的测试容器设置下实测 500 张空表：`TRUNCATE` 约 1 秒，逐表 `DELETE` 约 21 毫秒；新连接上的第一次清理约 250 毫秒，清理用的连接在文件中复用。
+  - 不在每个用例中开事务再回滚（Vitest 文档的「Database Transaction per Test」）：这个做法要求测试与被测代码用同一个能开事务的对象，应用的查询却走自己的连接池。照搬时，驱动的连接池拒绝在自己的 `transaction()` 回调中被使用（`txGuard`），用例与应用的查询都报错。用 `AsyncLocalStorage` 加代理把应用的查询转到用例的事务上能跑通，但与生产的行为不同：一条语句出错后，同一用例中之后的查询都报 `current transaction is aborted`；事务从不提交，提交时才检查的约束测不到；所有请求共用一条连接，锁与并发测不到；整个用例中 `now()` 不变；事务对象没有 `$client`、`batch()` 等成员，应用开的事务变成保存点，隔离级别被忽略。
+  - 不为每个用例复制一个库：每次都要重新初始化应用。
+  - 不重置序列：用例不依赖 id 的具体值，就不必重置。重置要对每个序列执行 `ALTER SEQUENCE … RESTART`，100 张表时清理约需 49 毫秒。
 - 请求测试需要 Docker。testcontainers 按 `DOCKER_HOST` 等环境变量找到 Docker，并推断测试进程连接容器端口用的主机；推断出的主机连不到容器时，用 `TESTCONTAINERS_HOST_OVERRIDE` 指定，见 testcontainers 文档的 [Configuration](https://node.testcontainers.org/configuration/)。例如 GitLab Runner 把 Docker-in-Docker 服务的 unix 套接字挂载进作业容器时，推断出的主机连不到这个服务，全局准备报 `Failed to connect to Reaper`；把 `TESTCONTAINERS_HOST_OVERRIDE` 设为该服务的别名（如 `docker`）后测试通过。这时主机不是回环地址，容器端口发布在 Docker-in-Docker 服务的网卡上，不在 Runner 主机的网卡上。
 - NestJS 的 `CapturingLogger` 收不到 pino 写出的日志，断言日志用 `logs`。
 
