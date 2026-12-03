@@ -11,7 +11,7 @@
 
 `vp`（Vite+）是项目本地依赖，不需要全局安装。
 
-应用运行时要连接 PostgreSQL 14 或更高版本（迁移用到 14 新增的 `idle_session_timeout`），见[数据库](#数据库)。`pnpm test` 中的请求测试用 Docker 启动 PostgreSQL，见[测试](#测试)。
+应用运行时要连接 PostgreSQL 15 或更高版本，见[数据库](#数据库)：测试在 15 上运行，社区对 14 的维护已于 2026-11-12 结束。`pnpm test` 中的请求测试用 Docker 启动 PostgreSQL，见[测试](#测试)。
 
 不要在 pnpm 的全局配置中设置 `runtimeOnFail`。它优先于 `devEngines.runtime.onFail`：设为 `error` 或 `ignore` 时，pnpm 不再下载 Node.js，改用本机已有的版本：普通安装会删除锁文件中的 Node.js 记录，锁文件因此在不同机器之间来回改动；冻结安装（CI 中默认如此）则因锁文件与配置不符而失败。
 
@@ -277,7 +277,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 - 用例中的 spy 用 `using` 声明（`using spy = vi.spyOn(...)`），离开所在的块时自动还原；夹具中创建的 spy 在 `onCleanup()` 中还原。文件中的用例共用一个应用，没有还原的 spy 会留给后面的用例。不开 Vitest 的 `restoreMocks`：它在每个用例之前还原全部 spy，文件作用域夹具中的 spy 从第二个用例起就失效。
 - 每个文件只有一个应用：nestjs-pino 在模块级只保留一个 pino-http 实例，同一进程里的第二个应用仍把请求日志写进第一个应用的 `logCapture`；靠 Vitest 默认的按文件隔离，不同文件的应用才不会串用，所以不要设置 `isolate: false`。
 - oxlint 的 Vitest 插件对全部 `*.test.ts` 开启。请求测试从 `test/helpers/test-app.ts` 导入扩展后的 `test`，插件不能跨模块追踪，认不出其中的测试调用：用例中的 `expect` 会被误报为 `no-standalone-expect`，所以 `test/` 中关掉这条规则；聚焦、禁用、重复的用例标题、无断言与条件断言在 `test/` 中也查不出，其中 `.only` 与没有断言的用例由上面两项运行时检查拦住。不依赖识别测试调用的规则在 `test/` 中照常生效，如漏写匹配器、`expect.poll()` 没有 `await`、`vi.mock()` 不在模块顶层。
-- 请求测试的数据库由 `integration` 组的全局准备 `test/helpers/global-setup.ts` 提供：它用 testcontainers 启动一个 PostgreSQL 18 容器，执行迁移得到模板库 `app_template`。每个测试文件的 `database` 夹具从模板库复制一个新库，值是连接它的 `DATABASE_*` 变量；应用连接这个库，启动时没有待执行的迁移。文件结束时先关闭应用，再删除库。删除不加 `FORCE`：测试打开的连接没有关闭时，删除等待约 5 秒后失败，没关闭的连接由此暴露。
+- 请求测试的数据库由 `integration` 组的全局准备 `test/helpers/global-setup.ts` 提供：它用 testcontainers 启动一个 PostgreSQL 15 容器（应用支持的最低版本，测试中用到更高版本才有的特性时报错），执行迁移得到模板库 `app_template`。每个测试文件的 `database` 夹具从模板库复制一个新库，值是连接它的 `DATABASE_*` 变量；应用连接这个库，启动时没有待执行的迁移。文件结束时先关闭应用，再删除库。删除不加 `FORCE`：测试打开的连接没有关闭时，删除等待约 5 秒后失败，没关闭的连接由此暴露。
   - 在模块顶层写 `test.override("template", "template1")` 时复制空库，应用启动时从头执行迁移，见 `migrations.test.ts`。用例另需一个库时，调用 `test/helpers/test-database.ts` 的 `createTestDatabase()`。
   - testcontainers 解析出的容器主机是回环地址时（Docker 在本机），PostgreSQL 容器的端口只绑定 127.0.0.1，不向局域网暴露测试库的固定密码。容器关闭了 `fsync` 等持久化设置以加快速度。全部测试结束后容器停止；测试进程异常退出时，由 testcontainers 启动的 Ryuk 容器清理。
   - 要模拟网络中断，让应用经 `test/helpers/tcp-proxy.ts` 的 TCP 代理连接数据库：`blackhole` 设为 `true` 时数据有去无回，查询既不返回也不报错。`database-stall.test.ts` 在模块顶层扩展文件作用域的 `proxy` 夹具，再用它的端口覆盖 `environment`。

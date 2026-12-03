@@ -67,7 +67,8 @@ export default async function setup(project: TestProject): Promise<() => Promise
   // 不输出迁移的进度日志。这里在 Vitest 的主进程中运行，没有应用设置日志输出，Nest 的 Logger 默认向终端写带颜色的
   // 文本。迁移失败时 runMigrations() 照样抛出错误。
   Logger.overrideLogger(false);
-  const container = await new LoopbackPostgreSqlContainer("postgres:18-alpine")
+  // 版本是应用支持的最低版本，见 README 的「测试」。
+  const container = await new LoopbackPostgreSqlContainer("postgres:15-alpine")
     // 测试数据用后即弃，关掉持久化以加快建库与写入，见 PostgreSQL 文档的「Non-Durable Settings」。
     .withEnvironment({ POSTGRES_INITDB_ARGS: "--no-sync" })
     .withCommand([

@@ -333,7 +333,8 @@ async function verifyNestApp(projectDir: string): Promise<void> {
 
   if (withoutDocker) return;
 
-  const container = await new LoopbackPostgreSqlContainer("postgres:18-alpine").start();
+  // 版本同 templates/nest/test/helpers/global-setup.ts，是应用支持的最低版本。
+  const container = await new LoopbackPostgreSqlContainer("postgres:15-alpine").start();
   onTestFinished(async () => {
     await container.stop();
   });
