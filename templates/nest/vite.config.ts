@@ -7,7 +7,7 @@ export default defineConfig({
     // 写了 plugins 就替换默认的插件，所以列上默认的 unicorn、typescript、oxc，再加 import。
     plugins: ["unicorn", "typescript", "oxc", "import"],
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
-    // 正确性类的规则默认只报警告，vp check 遇到警告照样以 0 退出；设为错误，违反时检查失败。
+    // 正确性类的规则默认只报警告，设为错误，与下面逐条开启的规则同级。
     categories: { correctness: "error" },
     rules: {
       "vite-plus/prefer-vite-plus-imports": "error",
@@ -202,7 +202,12 @@ export default defineConfig({
         rules: { "typescript/no-unsafe-assignment": "off" },
       },
     ],
-    options: { typeAware: true, typeCheck: true },
+    options: {
+      typeAware: true,
+      typeCheck: true,
+      // 有警告时检查也失败：vp check 默认遇到警告照样以 0 退出，报警告的规则拦不住任何改动。
+      denyWarnings: true,
+    },
   },
   test: {
     expect: { requireAssertions: true },
