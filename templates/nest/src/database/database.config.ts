@@ -18,6 +18,11 @@ export type DatabaseEnvironment = Pick<
 >;
 
 /**
+ * 应用连接池的连接数上限。与驱动的默认值相同，写明是因为测试按它设置 PostgreSQL 的连接数上限。
+ */
+export const DATABASE_POOL_MAX = 10;
+
+/**
  * 驱动的连接参数，应用的连接池、迁移与测试都用它。每一项都显式传入：驱动遇到没传的 host、port、user、password、
  * database 会改读 `PGHOST` 等环境变量。
  */
@@ -58,6 +63,7 @@ export async function createDrizzleOptions(config: ConfigService<EnvironmentVari
     drizzle,
     connection: {
       ...connection,
+      max: DATABASE_POOL_MAX,
       // 在连接池中等待空闲连接最多 30 秒，超时报错。与驱动的默认值相同，写明的理由同 connectTimeout。
       acquireTimeoutMillis: 30_000,
       // 空闲 60 秒的连接关闭（驱动默认不关闭）：驱动不开 TCP keepalive，防火墙或 NAT 悄悄丢掉的空闲连接，
