@@ -63,7 +63,7 @@ test/                   请求测试
 ```
 
 - 依赖方向是 `src/modules` → `src/database` → `src/core`：`src/core` 不能导入 `src/database` 与 `src/modules`，`src/database` 不能导入 `src/modules`，lint 报错拦截。
-- `src/core` 按用途分子目录，不按构件类型分出 `filters/`、`interceptors/` 这样的目录：全局的构件放进它所属用途的目录，如全局异常过滤器在 `http/`，请求上下文的中间件在 `context/`，构件类型由文件名的后缀表明。按类型分会拆开同一用途的代码，如全局校验管道与 `validation/` 中的 zod 设置。只有一个功能模块用的守卫、拦截器等放在该模块的目录中。
+- `src/core` 按用途分子目录，不按构件类型分出 `filters/`、`interceptors/` 这样的目录：全局的构件放进它所属用途的目录，如全局异常过滤器在 `http/`，请求上下文的中间件在 `context/`，构件类型由文件名的后缀表明。按类型分会拆开同一用途的代码，如自写的全局校验管道与 `validation/` 中的 zod 设置。只有一个功能模块用的守卫、拦截器等放在该模块的目录中。
 - 导入上级目录中的文件写 `#/` 开头的路径，如 `#/database/database.health.ts`；同一目录及其子目录中的文件写 `./`。`package.json` 的 `imports` 把 `#/*` 映射到 `./src/*`，这是 Node.js 的子路径导入，运行、类型检查、测试、打包与 drizzle-kit 都按它解析，不必另配 tsconfig 的 `paths` 与各工具的别名。路径不随导入它的文件的位置变化，依赖方向的检查只需匹配 `#/` 开头的路径。写 `../` 时 oxlint 的 `import/no-relative-parent-imports` 报错。
 - 文件名照 Nest 的写法：Nest 的构件写成 `<名称>.<类型>.ts`，如 `health.module.ts`、`health.controller.ts`、`context.middleware.ts`；交给 `forRootAsync()` 的参数工厂写成 `<名称>.config.ts`，如 `logging.config.ts`。`env.validation.ts` 取自 Nest 的配置文档，`app.setup.ts` 与 `app.module.ts` 并列。其他文件只用名称，如 `app-context.ts`、`zod-locale.ts`。`.interface.ts` 只放类型，`app-context.ts` 还有生成追踪 id 的函数，所以不用这个后缀。
 - 项目使用 ESM（`"type": "module"`）。
@@ -115,6 +115,13 @@ test/                   请求测试
 - 业务路由都在 `/api` 下：`setupApplication()` 设置全局前缀，控制器的路径不写前缀，如 `@Controller("users")` 的路由是 `/api/users`。
 - 两个探针 `/livez`、`/readyz` 不带前缀，没有追踪 id，也不记请求日志，见[健康检查与停机](#健康检查与停机)。
 - `/api` 与探针以外的路径返回 404，同样没有追踪 id 与请求日志。
+
+### 请求校验
+
+- 请求体、查询参数与路径参数用 zod 的结构校验，写法同 NestJS 文档的 [Schema-based validation](https://docs.nestjs.com/application/validation#schema-based-validation)：结构经参数装饰器的 `schema` 选项传入，如 `@Body({ schema: signInSchema }) body: SignInDto`，参数的类型用 `z.infer` 从同一个结构推断。
+- 装饰器只记下结构，校验由 `AppModule` 注册的全局管道 `StandardSchemaValidationPipe` 执行。没有 `schema` 的参数原样传入；用 `createParamDecorator()` 写的自定义装饰器即使带 `schema` 也不校验。
+- 处理器收到的是结构的输出，默认值、转换与强制转换都已生效。查询参数与路径参数的值通常是字符串，数字用 `z.coerce.number()` 转换；同名的查询参数出现多次时取到数组，通配的路径参数（如 `*path`）也是数组。`z.object()` 去掉未声明的属性，`z.strictObject()` 拒绝它们。
+- 不符合结构时返回 400，响应体的 `message` 是消息数组。出错的是某个属性时，消息以它的路径开头，如 `"username: 无效输入：期望 string，实际接收 undefined"`；出错的是整个值时没有路径，如请求体不是对象。zod 的消息用中文，见「应用的组装」中 zod 的全局设置。请求体无法解析时（如 JSON 语法错误）同样返回 400，`message` 是字符串。
 
 ### HTTP 适配器
 

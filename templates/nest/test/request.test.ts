@@ -1,11 +1,22 @@
-import { BadRequestException, Controller, Get, Header } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Header, Post, Query } from "@nestjs/common";
 import { describe, expect, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { test } from "./helpers/test-app.ts";
 
-// 模板没有业务路由，测试用这个控制器检查全局前缀、请求日志的字段与出错时的日志。
+const echoSchema = z.object({ name: z.string() });
+
+// 模板没有业务路由，测试用这个控制器检查全局前缀、请求校验、请求日志的字段与出错时的日志。
 @Controller("fixture")
 class FixtureController {
+  @Post("echo")
+  echo(
+    @Body({ schema: echoSchema }) body: z.infer<typeof echoSchema>,
+    @Query("page", { schema: z.coerce.number() }) page: number,
+  ): { body: z.infer<typeof echoSchema>; page: number } {
+    return { body, page };
+  }
+
   @Get()
   @Header("Set-Cookie", "session=secret-session")
   get(): string {
@@ -56,6 +67,29 @@ describe("路由", () => {
     });
     expect(response.statusCode, response.body).toBe(400);
     expect(logs.lines).toEqual([]);
+  });
+});
+
+describe("请求校验", () => {
+  // 参数装饰器只记下结构，没有全局管道时请求照样进入处理器。
+  test("请求体不符合结构时返回 400，消息以出错属性的路径开头", async ({ app }) => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/fixture/echo?page=1",
+      payload: {},
+    });
+    expect(response.statusCode, response.body).toBe(400);
+    expect(response.json()).toMatchObject({ message: [expect.stringMatching(/^name: /)] });
+  });
+
+  test("处理器收到结构的输出：去掉未声明的属性，查询参数转为数字", async ({ app }) => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/fixture/echo?page=2",
+      payload: { name: "示例", extra: "未声明" },
+    });
+    expect(response.statusCode, response.body).toBe(201);
+    expect(response.json()).toEqual({ body: { name: "示例" }, page: 2 });
   });
 });
 
