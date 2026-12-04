@@ -14,6 +14,7 @@ async function bootstrap(): Promise<void> {
     // .env 由启动脚本的 --env-file-if-exists 读入进程的环境变量，ConfigModule 不读 .env 文件。
     AppModule.forRoot({ ignoreEnvFile: true, validate: validateEnv }),
     new NodeAdapter(nodeAdapterOptions),
+    // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- 选项类型是类，文档写法是传对象字面量
     {
       // 启动日志器：setupApplication() 换成 pino 之前的日志由它输出，应用创建失败时的错误也是。字段与级别都与
       // 之后的日志相同。不缓存启动日志：缓存时，启动卡住期间一行都不输出。
