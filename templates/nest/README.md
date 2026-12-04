@@ -353,7 +353,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 - `verbatimModuleSyntax` 已开启：只作类型使用的导入必须写成 `import type`。
 - 导入项目中的文件写源文件的真实后缀 `.ts`（`allowImportingTsExtensions`），`#/` 开头的路径与 `import type` 也一样，与 Node.js 直接运行 TypeScript 时的要求一致；oxlint 的 `import/extensions` 报错拦截其他写法。
 - NestJS 使用旧式的实验装饰器：TC39 标准装饰器不支持参数装饰器，`@Inject()`、`@Body()` 都写不出来。所以开启 `experimentalDecorators` 与 `emitDecoratorMetadata`，后者生成依赖注入所需的参数类型元数据，关闭后注入的服务是 `undefined`。`reflect-metadata` 由 `@nestjs/core` 导入，入口不必再导入。
-- oxlint 的正确性类规则设为错误：它们默认只报警告，`vp check` 遇到警告照样以 0 退出。另外开启 ESLint 与 import 插件的 recommended、typescript-eslint 的 `strict-type-checked` 与 `stylistic-type-checked` 中不属于正确性类的规则；不开 oxlint 中属于 nursery 类的规则，它们不受语义化版本约束。与预设不同的选项及原因写在 `vite.config.ts` 的注释中。
+- lint 有警告时检查也失败（`lint.options.denyWarnings`）：`vp check` 默认遇到警告照样以 0 退出。oxlint 的正确性类规则默认只报警告，设为错误，与逐条开启的规则同级。另外开启 ESLint 与 import 插件的 recommended、typescript-eslint 的 `strict-type-checked` 与 `stylistic-type-checked` 中不属于正确性类的规则；不开 oxlint 中属于 nursery 类的规则，它们不受语义化版本约束。与预设不同的选项及原因写在 `vite.config.ts` 的注释中。
 - 测试文件不查 `typescript/no-unsafe-assignment`：Vitest 的非对称匹配器（如 `expect.any()`、`expect.objectContaining()`）返回 `any`，用作对象属性值时触发这条规则。
 - `skipLibCheck` 保持为 `true`，与 NestJS 官方的 typescript-starter 相同：不检查依赖自带的声明文件，依赖声明中的类型错误不会挡住本项目的类型检查。
 - 不使用 TypeScript 7 已移除的选项，如 `baseUrl`、`moduleResolution: node10`。
