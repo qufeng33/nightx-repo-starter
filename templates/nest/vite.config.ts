@@ -7,7 +7,7 @@ export default defineConfig({
     // 写了 plugins 就替换默认的插件，所以列上默认的 unicorn、typescript、oxc，再加 import。
     plugins: ["unicorn", "typescript", "oxc", "import"],
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
-    // 正确性类的规则默认只报警告，vp check 遇到警告照样以 0 退出；设为错误，违反时检查失败。
+    // 正确性类的规则默认只报警告，设为错误，与下面逐条开启的规则同级。
     categories: { correctness: "error" },
     rules: {
       "vite-plus/prefer-vite-plus-imports": "error",
@@ -186,7 +186,34 @@ export default defineConfig({
           "vitest/valid-expect": ["error", { maxArgs: 2 }],
           "vitest/valid-expect-in-promise": "error",
           "vitest/valid-title": "error",
+          // 不在 recommended 中。vi.mock() 与 vi.doMock() 的模块写成 import('…')，路径与工厂返回的导出的类型由类型检查
+          // 核对。写成字符串时，路径写错，模拟不生效，用例用的是真实的模块；导出的类型与原模块不符也不报错。
+          "vitest/prefer-import-in-mock": "error",
         },
+      },
+      {
+        // 请求测试经 test/helpers/test-app.ts 的夹具组装应用。用例自己组装的应用不连接本文件的测试库，用例之前不清理数据，
+        // 日志也不写进 logCapture，见 README 的「测试」。
+        files: ["test/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: [
+                {
+                  name: "@nestjs/testing",
+                  message:
+                    "test/ 中只有 test/helpers/ 能组装应用，用例用 test/helpers/test-app.ts 的夹具",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        // 夹具在这里组装应用。
+        files: ["test/helpers/**"],
+        rules: { "no-restricted-imports": "off" },
       },
       {
         // 请求测试从 test/helpers/test-app.ts 导入扩展后的 test，Vitest 插件不能跨模块追踪，认不出其中的测试调用：用例中的
@@ -202,7 +229,12 @@ export default defineConfig({
         rules: { "typescript/no-unsafe-assignment": "off" },
       },
     ],
-    options: { typeAware: true, typeCheck: true },
+    options: {
+      typeAware: true,
+      typeCheck: true,
+      // 有警告时检查也失败：vp check 默认遇到警告照样以 0 退出，报警告的规则拦不住任何改动。
+      denyWarnings: true,
+    },
   },
   test: {
     expect: { requireAssertions: true },
