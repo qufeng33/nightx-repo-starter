@@ -186,7 +186,34 @@ export default defineConfig({
           "vitest/valid-expect": ["error", { maxArgs: 2 }],
           "vitest/valid-expect-in-promise": "error",
           "vitest/valid-title": "error",
+          // 不在 recommended 中。vi.mock() 与 vi.doMock() 的模块写成 import('…')，路径与工厂返回的导出的类型由类型检查
+          // 核对。写成字符串时，路径写错，模拟不生效，用例用的是真实的模块；导出的类型与原模块不符也不报错。
+          "vitest/prefer-import-in-mock": "error",
         },
+      },
+      {
+        // 请求测试经 test/helpers/test-app.ts 的夹具组装应用。用例自己组装的应用不连接本文件的测试库，用例之前不清理数据，
+        // 日志也不写进 logCapture，见 README 的「测试」。
+        files: ["test/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: [
+                {
+                  name: "@nestjs/testing",
+                  message:
+                    "test/ 中只有 test/helpers/ 能组装应用，用例用 test/helpers/test-app.ts 的夹具",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        // 夹具在这里组装应用。
+        files: ["test/helpers/**"],
+        rules: { "no-restricted-imports": "off" },
       },
       {
         // 请求测试从 test/helpers/test-app.ts 导入扩展后的 test，Vitest 插件不能跨模块追踪，认不出其中的测试调用：用例中的

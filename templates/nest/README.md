@@ -243,7 +243,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 
 ## 测试
 
-- 单元测试命名为 `*.test.ts`，放在被测源码旁边；启动应用或连接数据库的测试放在 `test/`，同样命名为 `*.test.ts`，其中经 HTTP 发请求的称为请求测试。`vite.config.ts` 的 `test.projects` 把它们分成两组：`unit` 是 `src/` 中的单元测试，`integration` 是 `test/` 中的测试。`pnpm test` 运行两组；`pnpm test --project unit` 只运行单元测试，不需要 Docker。
+- 单元测试命名为 `*.test.ts`，放在被测源码旁边；启动应用或连接数据库的测试放在 `test/`，同样命名为 `*.test.ts`，其中经 HTTP 发请求的称为请求测试。`vite.config.ts` 的 `test.projects` 把它们分成两组：`unit` 是 `src/` 中的单元测试，`integration` 是 `test/` 中的测试。`pnpm test` 运行两组；`pnpm test --project unit` 只运行单元测试，不需要 Docker。测什么写在哪一组，见下文的「分层」。
 - `unit` 与 `integration` 两组继承 `vite.config.ts` 中 `test` 的设置，如 `setupFiles` 与下一条的两项检查：Vitest 5 的内联项目默认继承，不写 `extends: true`。
 - `test.expect.requireAssertions` 让没有执行任何 `expect` 的用例失败，`node:assert` 的断言不计入；`test.allowOnly: false` 让 `.only` 在本地与 CI 都报错。
 - 请求测试就是 Nest 文档所说的端到端测试，不用其中的 `.e2e-spec` 后缀：typescript-starter 用这个后缀把端到端测试分开运行，另有只收集 `*.e2e-spec.ts` 的 `vitest.config.e2e.ts` 与 `test:e2e` 脚本；这里两类测试一起运行，用 `test/` 目录区分。Vitest 默认也不收集 `*.e2e-spec.ts`。组名用 `integration`，不用 `e2e`：这一组还有不经应用、直接测数据库的测试，如 `database-reset.test.ts`；Vitest 文档也把连接真实数据库的测试称为集成测试；端到端这个名字留给在真实端口上运行构建产物或浏览器的测试。
@@ -299,6 +299,34 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
   - 不重置序列：用例不依赖 id 的具体值，就不必重置。重置要对每个序列执行 `ALTER SEQUENCE … RESTART`，100 张表时清理约需 49 毫秒。
 - 请求测试需要 Docker。testcontainers 按 `DOCKER_HOST` 等环境变量找到 Docker，并推断测试进程连接容器端口用的主机；推断出的主机连不到容器时，用 `TESTCONTAINERS_HOST_OVERRIDE` 指定，见 testcontainers 文档的 [Configuration](https://node.testcontainers.org/configuration/)。例如 GitLab Runner 把 Docker-in-Docker 服务的 unix 套接字挂载进作业容器时，推断出的主机连不到这个服务，全局准备报 `Failed to connect to Reaper`；把 `TESTCONTAINERS_HOST_OVERRIDE` 设为该服务的别名（如 `docker`）后测试通过。这时主机不是回环地址，容器端口发布在 Docker-in-Docker 服务的网卡上，不在 Runner 主机的网卡上。
 - NestJS 的 `CapturingLogger` 收不到 pino 写出的日志，断言日志用 `logs`。
+
+### 分层
+
+| 组            | 测什么                                                                              | 怎样组装                                                                                                                                |
+| ------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `unit`        | 纯逻辑：函数与类的方法由输入得到的返回值与抛出的错误，如 `app-context.test.ts`      | 直接调用函数或构造被测对象，依赖由参数传入；可以模拟时钟与随机数                                                                        |
+| `integration` | 经过真实组件才看得到的行为：路由与中间件的接线、SQL、请求的校验、响应的序列化、配置 | 请求测试经 `test/helpers/test-app.ts` 的夹具组装真实的 `AppModule`，连接真实的 PostgreSQL，只替换外部网络服务，见下文的「替换外部服务」 |
+
+- 单元测试默认直接构造被测对象。被测的是依赖注入本身时用 `@nestjs/testing` 的 `Test.createTestingModule()`，如动态模块的选项变成了哪些 provider、作用域 provider 怎样解析。不用测试模块加模拟的依赖去测服务的编排或控制器的转发，即 Nest 文档「Testing」中 `CatsController` 单元测试的写法：模拟的依赖只复述了实现的调用，路由、校验、序列化与 SQL 都没有经过。这类行为写请求测试。
+- `test/` 中只有 `test/helpers/` 能导入 `@nestjs/testing`（oxlint 的 `no-restricted-imports`），用例经夹具组装应用。用例自己组装的应用不连接本文件的测试库，用例之前不清理数据，日志也不写进 `logCapture`。
+- 一件事两组都能测时，按以下顺序判断：
+  1. 单元测试要模拟 SQL、接线、校验、序列化或配置这些真实行为才能测的，写请求测试。
+  2. 纯逻辑的情况多时，逐个情况写单元测试（如 `env.validation.test.ts` 逐个覆盖环境变量的取值），请求测试只证明接线。
+  3. 每个事实只在一组中断言：同一结论在两组各测一遍，改动时要改两处。
+  4. 速度很少是决定因素：请求测试的文件共用一个应用与一个测试库，用例之间只清理数据。
+- 修缺陷时，回归测试写在缺陷所在的组：先写一个复现缺陷而失败的用例，再修复，见 Vitest 文档「Testing in Practice」的「Fixing Bugs with Tests」。
+- 评审测试时检查以下几点，依据 Vitest 文档「Writing Tests with AI」的「Reviewing AI-Generated Tests」：
+  - 断言是否有意义：断言具体的值，不只是 `toBeDefined()` 这类几乎总能通过的断言，也不断言模拟对象本身。
+  - 测的是行为还是实现：内部实现改了而结果不变时，用例不应失败；不断言内部方法的调用次数与顺序。
+  - 有没有覆盖边界情况：空输入、`null` 与 `undefined`、边界值、失败的路径。
+  - 同一事实是否已在另一组断言过。
+- 模拟模块时，`vi.mock()` 与 `vi.doMock()` 的模块写成 `import('…')`（oxlint 的 `vitest/prefer-import-in-mock`），路径与工厂返回的导出的类型由类型检查核对。写成字符串时，路径写错，模拟不生效，用例用的是真实的模块。Vitest 文档「Writing Tests with AI」也说 `import()` 的写法在类型安全与重构上更可取。
+
+### 替换外部服务
+
+- 请求测试中，数据库、事务、请求处理与依赖注入都用真实的实现，只替换访问外部网络服务的部分，如发邮件、调用第三方接口：它们在测试中不可控，或有撤不回的副作用。数据库不替换：替换后 SQL、约束、事务与锁都测不到。Vitest 文档「Testing in Practice」的「When to Mock」建议为了速度模拟数据库调用，这里不采用，见上文判断顺序的第 4 条。
+- 替换网络边界上最窄的一层，如第三方接口的客户端，不替换调用它的服务：服务的逻辑照常执行，仍在测试之中。
+- 用 `overrideProvider()` 替换 provider，同 Nest 文档「Testing」的端到端测试。`app` 夹具替换日志参数（`PARAMS_PROVIDER_TOKEN`）就是这样做的。要替换的 provider 出现时，给 `test/helpers/test-app.ts` 加一个文件作用域的夹具列出替换项，由 `app` 夹具在 `compile()` 之前逐个替换，测试文件在模块顶层用 `test.override()` 设置。
 
 ## 工具链约定
 
