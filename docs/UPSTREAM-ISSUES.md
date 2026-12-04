@@ -16,43 +16,50 @@
 - **模板：** 受影响的模板，规避、约定或说明在模板中的位置；后续阶段的条目写明阶段与计划。
 - **修复后：** 模板要改什么。
 
-## Vite+ 1.8.0（2026-12-01 核对）
+## Vite+ 1.9.0（2026-12-04 核对）
 
 ### 内置的 tsdown 生成类型声明要用 `typescript` 包，TypeScript 7.0 不支持
 
-- **跟踪：** 没有 issue。TypeScript 7.0.2 的 `typescript` 包根导出只有版本信息，编译器接口只以实验性的 `unstable/*` 子路径提供；7.1 仍是 beta。
+- **跟踪：** 没有 issue。TypeScript 7.0.2 的 `typescript` 包根导出只有版本信息，编译器接口只以实验性的 `unstable/*` 子路径提供；2026-12-04 核对，7.1 仍是 beta。Vite+ 1.9.0 的[发布说明](https://github.com/voidzero-dev/vite-plus/releases/tag/v1.9.0)：项目不装 `typescript` 时，`vp pack` 用内置的 tsrs 生成声明，标为实验性；内置的 tsdown 0.23.8 用 tsgo 生成声明时要求 TypeScript 7.1。
 - **现象：** Vite+ 1.8.0 内置的 tsdown 0.23.4 生成类型声明时，未开启 `isolatedDeclarations` 就要求安装 `typescript` 包，并提示尚不支持 7.0。
 - **模板：** monorepo。不安装 `typescript` 包；README「TypeScript」一节要求输出类型声明的库开启 `isolatedDeclarations`，声明由 Oxc 生成。
-- **修复后：** tsdown 能用 TypeScript 7 的 `typescript` 包生成声明后，重新决定是否安装 `typescript` 包、是否仍要求库开启 `isolatedDeclarations`，同步 monorepo 的 README。
+- **修复后：** tsrs 生成声明不再是实验性的，或 tsdown 能用 TypeScript 7 正式版的 `typescript` 包生成声明后，重新决定是否安装 `typescript` 包、是否仍要求库开启 `isolatedDeclarations`，同步 monorepo 的 README。
 - **复查：** 升级 vite-plus 时，以及 TypeScript 7.1 正式发布时。
 
 ### oxlint 的 Vitest 插件认不出从本地模块导入或在一个表达式中连续扩展得到的 `test`
 
-- **跟踪：** [oxc-project/oxc#26675](https://github.com/oxc-project/oxc/issues/26675)（OPEN）；自定义测试函数的设置 `vitestImports` 见 [oxc-project/oxc#22323](https://github.com/oxc-project/oxc/issues/22323)（OPEN）。2026-12-02 在 oxlint 1.94.0 实测：同一文件中每次 `extend()` 都赋给变量时，得到的 `test` 能识别，包括分几步扩展与传入导入的夹具对象；在一个表达式中连续调用的 `extend()` 与从本地模块导入的扩展 `test` 不能识别。`crates/oxc_linter/src/utils/jest.rs` 的 `resolve_extended_vitest_test` 只沿同一文件中变量的初始化回溯。
+- **跟踪：** [oxc-project/oxc#26675](https://github.com/oxc-project/oxc/issues/26675)（OPEN）；自定义测试函数的设置 `vitestImports` 见 [oxc-project/oxc#22323](https://github.com/oxc-project/oxc/issues/22323)（OPEN）。2026-12-02 在 oxlint 1.94.0 实测：同一文件中每次 `extend()` 都赋给变量时，得到的 `test` 能识别，包括分几步扩展与传入导入的夹具对象；在一个表达式中连续调用的 `extend()` 与从本地模块导入的扩展 `test` 不能识别。`crates/oxc_linter/src/utils/jest.rs` 的 `resolve_extended_vitest_test` 只沿同一文件中变量的初始化回溯。2026-12-04 在 oxlint 1.96.0 复测：nest 的 `test/**/*.test.ts` 去掉覆盖项后，从本地模块导入的扩展 `test` 的用例中仍报 74 处 `no-standalone-expect`。
 - **现象：** 这类 `test` 的用例中，合法的 `expect` 被 `vitest/no-standalone-expect` 误报；`no-focused-tests`、`no-disabled-tests`、`no-identical-title`（用例标题）、`expect-expect`、`no-conditional-expect` 漏报。不依赖识别测试调用的规则照常生效，如 `valid-expect`、`require-awaited-expect-poll`、`hoisted-apis-on-top`（2026-12-02 在 1.94.0 实测）。`no-standalone-expect` 的 `additionalTestBlockFunctions` 只能消掉误报，漏报照旧，且 `test.each`、`test.skipIf()()`、`test.concurrent` 等每种写法都要列出，否则仍误报。
 - **模板：** nest 的请求测试从 `test/helpers/test-app.ts` 导入扩展后的 `test`；`vite.config.ts` 对全部 `*.test.ts` 开启 Vitest 插件，另用覆盖项对 `test/**/*.test.ts` 关闭 `no-standalone-expect`，README「测试」写明原因与查不出的规则。monorepo 根 `vite.config.ts` 的注释与 README「测试」约定给这类测试文件另加覆盖项，关闭 `no-standalone-expect`。
 - **修复后：** nest 删去 `test/**/*.test.ts` 的覆盖项，monorepo 删去另加覆盖项的约定，同步注释与两份 README；再决定是否仍保留 `requireAssertions` 与 `allowOnly: false` 两项运行时检查。
 
 ### oxlint 的 `no-standalone-expect` 把 `vi.defineHelper()` 内联回调中的 `expect` 当作独立断言
 
-- **跟踪：** eslint-plugin-vitest 已修复（[vitest-dev/eslint-plugin-vitest#894](https://github.com/vitest-dev/eslint-plugin-vitest/pull/894)，2026-04-29 合并），2026-12-01 在 oxlint 1.94.0 实测仍误报。
+- **跟踪：** eslint-plugin-vitest 已修复（[vitest-dev/eslint-plugin-vitest#894](https://github.com/vitest-dev/eslint-plugin-vitest/pull/894)，2026-04-29 合并），2026-12-01 在 oxlint 1.94.0、2026-12-04 在 1.96.0 实测仍误报。
 - **现象：** `vi.defineHelper((value) => { expect(value).toBe(1); })` 中的 `expect` 被报为 `vitest/no-standalone-expect`；先写函数声明，再把它传给 `vi.defineHelper()`，不报。
 - **模板：** 不影响模板。生成器的 `packages/create/test/e2e.test.ts` 中，`expectFailure` 与 `expectSameAsTemplate` 先写成函数声明，再用 `vi.defineHelper()` 包装。
 - **修复后：** 改成 Vitest 文档中的内联写法，删去中间的函数声明。
 
 ### Vitest 的非对称匹配器返回 `any`
 
-- **跟踪：** [vitest-dev/vitest#7015](https://github.com/vitest-dev/vitest/issues/7015)（CLOSED），维护者说明返回 `any` 是有意的；Vitest 5.1.1 的 `packages/expect/src/types.ts` 仍把 `expect.any()`、`expect.objectContaining()` 等声明为返回 `any`。
+- **跟踪：** [vitest-dev/vitest#7015](https://github.com/vitest-dev/vitest/issues/7015)（CLOSED），维护者说明返回 `any` 是有意的；Vitest 5.1.2 发布包的类型声明仍把 `expect.any()`、`expect.objectContaining()` 等声明为返回 `any`。
 - **现象：** 匹配器用作对象属性值时，如 `expect(value).toEqual({ id: expect.any(String) })`，触发 `typescript/no-unsafe-assignment`。
 - **模板：** nest 与 monorepo 的 `vite.config.ts` 对测试文件关闭 `typescript/no-unsafe-assignment`，README 写明原因；生成器根目录的 `vite.config.ts` 同样。
 - **修复后：** 删掉这项豁免与 README 中的说明。
 
-### oxlint 没有稳定实现 typescript-eslint 严格预设中的 3 条规则
+### oxlint 没有稳定实现 typescript-eslint 严格预设中的 2 条规则
 
-- **跟踪：** 没有 issue。2026-12-01 核对 oxlint 1.94.0 的 `oxlint --rules`：typescript-eslint 8.74.0 的 `strict-type-checked` 中，`no-unnecessary-condition` 与 `prefer-optional-chain` 属于 nursery 类，`prefer-optional-chain` 另有改变运行行为的误报（[oxc-project/oxc#29385](https://github.com/oxc-project/oxc/issues/29385)，OPEN）；没有 `no-unsafe-class-instance-assignment`。按 [oxc-project/oxc#30129](https://github.com/oxc-project/oxc/issues/30129)（CLOSED），1.95.0 已有这条规则，但 tsrs 作为类型感知后端时报未知规则。
+- **跟踪：** 没有 issue。2026-12-04 核对 oxlint 1.96.0 的 `oxlint --rules`：typescript-eslint 8.74.0 的 `strict-type-checked` 中，`no-unnecessary-condition` 与 `prefer-optional-chain` 属于 nursery 类，`prefer-optional-chain` 另有改变运行行为的误报（[oxc-project/oxc#29385](https://github.com/oxc-project/oxc/issues/29385)，OPEN）。
 - **现象：** nursery 类的规则不受语义化版本约束，可能误报或在小版本中改变行为。
-- **模板：** nest 与 monorepo 的 `vite.config.ts` 不开这 3 条，README「TypeScript」写明不开 nursery 类的规则；生成器根目录的 `vite.config.ts` 同样。
-- **修复后：** 前两条移出 nursery 类后开启；升级到含 `no-unsafe-class-instance-assignment` 的 oxlint 后开启，并实测它在 tsrs 作为类型感知后端时可用。
+- **模板：** nest 与 monorepo 的 `vite.config.ts` 不开这 2 条，两份 README 写明不开 nursery 类的规则；生成器根目录的 `vite.config.ts` 同样。
+- **修复后：** 移出 nursery 类后开启。
+
+### oxlint 的 `no-unsafe-class-instance-assignment` 报告 Nest 文档中传选项对象的写法
+
+- **跟踪：** 没有 issue。这条规则在 typescript-eslint 8.74.0 的 `strict-type-checked` 中。2026-12-04 实测 oxlint 1.96.0（属于 suspicious 类）与 tsrs 7.1.0-beta.tsrs7：规则可用，[oxc-project/oxc#30129](https://github.com/oxc-project/oxc/issues/30129)（CLOSED）的未知规则错误不再出现；在 nest 模板中开启后报 2 处，`src/app.module.ts` 的 `ClsModule.forRoot({ global: true })`（`ClsModuleOptions` 是类）与 `src/main.ts` 传给 `NestFactory.create()` 的选项（`NestApplicationContextOptions` 是类）。规则没有选项，不能放行指定的类（tsgolint v7.0.2009 的 `internal/rules/no_unsafe_class_instance_assignment`）。
+- **现象：** 需要类实例的位置传入结构相同的对象字面量时报错。Nest 与 nestjs-cls 把选项类型声明为类，文档的写法是传对象字面量。
+- **模板：** nest 与 monorepo 的 `vite.config.ts` 开启这条规则；nest 的这两处调用前用 `oxlint-disable-next-line` 逐行禁用，写明原因。生成器根目录的 `vite.config.ts` 同样开启。
+- **修复后：** 规则能放行指定的类时，改用放行配置，删掉禁用注释；Nest 与 nestjs-cls 把这些选项改为接口时，直接删掉禁用注释。
 
 ## oRPC 2.0.0-beta.53（2026-12-01 核对）
 

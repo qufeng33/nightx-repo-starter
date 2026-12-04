@@ -4,9 +4,9 @@ packages:
 
 # Vite+ 工具链的版本集中在这里。升级 vite-plus 时，vite 别名与 tsrs 要同步改成该版本内置的版本，步骤同 templates/nest/README.md 的「升级」一节。
 catalog:
-  tsrs: 7.1.0-beta.tsrs4
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vite-plus: 1.8.0
+  tsrs: 7.1.0-beta.tsrs7
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vite-plus: 1.9.0
 
 overrides:
   vite@*: "catalog:"

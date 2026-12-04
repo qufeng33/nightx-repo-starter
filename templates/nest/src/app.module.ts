@@ -13,6 +13,7 @@ import { HealthModule } from "./modules/health/health.module.ts";
 @Module({
   imports: [
     // 中间件由 setupApplication() 挂载，这里只注册 ClsService。
+    // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- 选项类型是类，文档写法是传对象字面量
     ClsModule.forRoot({ global: true }),
     LoggerModule.forRootAsync({
       imports: [ConfigModule],
