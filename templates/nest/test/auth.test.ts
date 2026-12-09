@@ -1,13 +1,14 @@
 import { randomBytes } from "node:crypto";
 
 import { PasswordHasher, type TokenPair } from "@nestjs/authentication";
-import { Controller, Get } from "@nestjs/common";
+import { Controller, Get, NotFoundException } from "@nestjs/common";
 import type { NestNodeApplication } from "@nestjs/platform-node";
 import { eq } from "drizzle-orm";
 import { describe, expect } from "vite-plus/test";
 
 import { refreshTokens } from "#/database/schema/refresh-tokens.ts";
 import { users } from "#/database/schema/users.ts";
+import { CredentialsService } from "#/modules/auth/credentials.service.ts";
 import { AllowBeforePasswordChange } from "#/modules/auth/password-change.guard.ts";
 
 import { TEST_PASSWORD, createUser } from "./factories/users.ts";
@@ -211,6 +212,37 @@ describe("修改密码", () => {
     expect(response.json()).toMatchObject({
       message: expect.arrayContaining(["newPassword: 密码至少 10 位"]),
     });
+  });
+});
+
+describe("重置密码", () => {
+  test("返回新密码，以它登录后须先修改；此前签发的令牌失效，其他用户不受影响", async ({
+    app,
+    db,
+  }) => {
+    const user = await createUser(db);
+    const other = await createUser(db);
+    const before = await signIn(app, user.username, TEST_PASSWORD);
+    const otherBefore = await signIn(app, other.username, TEST_PASSWORD);
+
+    const password = await app.get(CredentialsService).resetPassword(user.username);
+
+    expect((await me(app, before.accessToken)).statusCode).toBe(401);
+    const after = await signIn(app, user.username, password);
+    expect((await me(app, after.accessToken)).json()).toMatchObject({
+      id: user.id,
+      passwordChangeRequired: true,
+    });
+    expect((await me(app, otherBefore.accessToken)).json()).toMatchObject({
+      id: other.id,
+      passwordChangeRequired: false,
+    });
+  });
+
+  test("没有这个用户时抛出 NotFoundException，不返回新密码", async ({ app }) => {
+    await expect(app.get(CredentialsService).resetPassword("nobody")).rejects.toThrow(
+      NotFoundException,
+    );
   });
 });
 

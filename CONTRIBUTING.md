@@ -62,11 +62,12 @@ pnpm build   # 构建 packages/create/dist，并把模板复制进去
 - **依赖更新：** Renovate 开拉取请求升级依赖，同一个依赖在三个工作区的升级放在同一个拉取请求中。vite-plus 的升级要在同一分支上补改 `catalog.vite` 与 `catalog.tsrs`，见模板 README 的「升级」一节。升级后按 [docs/UPSTREAM-ISSUES.md](docs/UPSTREAM-ISSUES.md) 复查该依赖的一节。不用 Dependabot：它不升级 `devEngines` 中的 pnpm 与 Node.js，`pnpm-workspace.yaml` 中只读取 catalog，不读取 `overrides`。
 - **端到端测试：** 打包后在系统临时目录中分别经 `npm exec` 与 `pnpm dlx` 生成项目，确认文件与模板一致，再在其中安装依赖、运行项目自己的命令；其余用例覆盖参数、目录状态与写入失败后的回滚。nest 项目还要用 node 直接运行构建产物，进程只带用例给出的环境变量。先做不需要数据库的检查：
   - 配置无效时启动失败，报错是中文，日志仍是 JSON，`LOG_LEVEL` 与 `NEST_LOG_LEVEL` 都设成 `fatal` 也照样输出；
-  - 数据库连不上时，迁移入口 `dist/migrate.mjs` 与应用都以退出码 1 结束，错误写成 JSON 日志，应用不监听端口。
+  - 标准输入不是终端时，计算密码哈希的命令说明原因后以退出码 1 结束；
+  - 数据库连不上时，迁移命令（`dist/cli.mjs migrate`）与应用都以退出码 1 结束，错误写成 JSON 日志，应用不监听端口。
 
   再用 testcontainers 启动 PostgreSQL：
-  - 迁移入口在空库上执行迁移；
-  - 应用在另一个空库上启动，启动时执行迁移，`/readyz` 的数据库检查通过；请求探针与 `/api` 下的路径，核对追踪 id 与请求日志；以 `.env.example` 中开发用的管理员登录，再用访问令牌读当前用户；
+  - 迁移命令在空库上执行迁移，日志都写到标准错误；这个库中没有管理员，不设 `ADMIN_PASSWORD_HASH` 时，重置管理员密码的命令创建应用失败，记下 fatal 日志后立即以退出码 1 结束，不等连接池的空闲时限，`LOG_LEVEL` 设为 `error` 时不输出 `log` 级别的日志；
+  - 应用在另一个空库上启动，启动时执行迁移，`/readyz` 的数据库检查通过；请求探针与 `/api` 下的路径，核对追踪 id 与请求日志；以 `.env.example` 中开发用的管理员登录，再用访问令牌读当前用户；运行重置管理员密码的命令，标准输出只有新密码，日志中没有新密码，以它登录后须先修改密码；
   - 在同一端口再启动一个实例，它记下 fatal 日志后以退出码 1 结束；
   - 发送 `SIGTERM` 后，关闭前的等待期间就绪探针返回 503、其他请求照常处理，进程最后以同一个信号退出，标准输出全程是 JSON。
 

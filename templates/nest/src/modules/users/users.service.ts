@@ -58,4 +58,13 @@ export class UsersService {
   changePassword(id: string, passwordHash: string): Promise<User | undefined> {
     return this.usersRepository.changePassword(id, passwordHash);
   }
+
+  /**
+   * 重置密码：同一条语句写入新的密码哈希、递增会话版本、设置须先修改密码的标记。
+   *
+   * @returns 重置后的用户；没有这个用户时为 `undefined`。
+   */
+  resetPassword(username: string, passwordHash: string): Promise<User | undefined> {
+    return this.usersRepository.resetPassword(username, passwordHash);
+  }
 }

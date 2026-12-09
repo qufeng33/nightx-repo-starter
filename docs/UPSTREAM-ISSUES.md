@@ -140,6 +140,15 @@
 - **模板：** nest。README「数据库」约定关系查询的过滤条件一律写操作符，如 `{ eq: value }`、`{ isNull: true }`；动态条件先去掉值为 `undefined` 的字段。
 - **修复后：** 三个 issue 都修复后，删掉这条约定。
 
+## NestJS 12.6.3（2026-12-09 核对）
+
+### 独立应用初始化失败时不返回应用，已打开的连接无从关闭
+
+- **跟踪：** 没有 issue。v12.6.3 与 master（`b60a70f089`，2026-12-08）的 `packages/core/nest-factory.ts` 第 232 行，`createApplicationContext()` 最后 `return context.init()`，在 `ExceptionsZone` 之外；`packages/core/nest-application-context.ts` 第 271–272 行的注释写明初始化失败时「"createApplicationContext()" never returns the context to call it on」。同一文件第 309 行起的 `runShutdownSequence()` 在初始化失败后仍执行关闭钩子、释放已打开的连接池，但只能经应用的 `close()` 或停机信号调用，拿不到应用时调用不到。
+- **现象：** 生命周期钩子（如 `onModuleInit()`）出错时，`createApplicationContext()` 拒绝，调用方拿不到应用，无法 `close()`。已创建的 provider 打开的连接池留着，捕获错误后只设退出码的进程要等连接池的空闲时限才退出。
+- **模板：** nest。命令不捕获创建应用时的错误，由 `logUncaughtErrors()` 记日志后以退出码 1 结束：README「命令」写明不捕获后只设退出码的原因，`src/commands/application-context.ts` 的 JSDoc 与 `src/cli.ts` 的注释指向它。生成器的 `packages/create/test/e2e.test.ts` 中，`withoutAdmin` 一步以 30 秒的时限确认这时进程立即退出，注释写明原因。
+- **修复后：** 改写 README「命令」中不捕获后只设退出码的原因、`application-context.ts` 的 JSDoc 与 e2e 中 `withoutAdmin` 的注释。命令仍不捕获错误，与 `main.ts` 一致。
+
 ## @nestjs/authentication 1.0.0（2026-12-05 核对）
 
 ### 存储契约测试的用户 id 是 `user-<uuid>`，也不建用户

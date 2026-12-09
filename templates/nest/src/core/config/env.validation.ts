@@ -1,9 +1,10 @@
+import type { ConfigModuleOptions } from "@nestjs/config";
 import { z } from "zod";
 
 // 端口只接受十进制数字：z.coerce.number() 会把空白转成 0，把 0x50、8e1 转成 80。
 const port = z.string().regex(/^\d+$/).transform(Number);
 
-/** 连接数据库的环境变量，应用与迁移入口都读取。 */
+/** 连接数据库的环境变量，应用与 migrate 命令都读取。 */
 const databaseEnvSchema = z.object({
   DATABASE_HOST: z.string().min(1),
   // 不接受 0：驱动把 0 当作没传，改用 PGPORT 环境变量或 5432，会连到别的数据库。
@@ -64,7 +65,13 @@ export function validateEnv(environment: Record<string, unknown>): EnvironmentVa
 }
 
 /**
- * 只校验连接数据库的环境变量，供只连数据库、不创建 Nest 应用的入口使用，如迁移入口：它不需要应用的其他变量（如
+ * 应用与命令创建根模块时交给 `ConfigModule.forRoot()` 的选项：用 {@link validateEnv} 校验进程的环境变量，不读 `.env`
+ * 文件。`.env` 由脚本的 `--env-file-if-exists` 读入进程的环境变量。
+ */
+export const processEnvConfig: ConfigModuleOptions = { ignoreEnvFile: true, validate: validateEnv };
+
+/**
+ * 只校验连接数据库的环境变量，供只连数据库、不创建 Nest 应用的命令使用，如 `migrate`：它不需要应用的其他变量（如
  * `JWT_SECRET`）。错误信息同 {@link validateEnv}。
  */
 export function validateDatabaseEnv(environment: Record<string, unknown>): DatabaseEnvironment {

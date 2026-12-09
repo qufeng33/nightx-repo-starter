@@ -41,7 +41,7 @@ test("用 ADMIN_PASSWORD_HASH 创建管理员，登录后不须修改密码", as
 
 test("没有设置 ADMIN_PASSWORD_HASH 时抛出，不创建管理员", async ({ app, db }) => {
   await expect(initialAdmin(app).onApplicationBootstrap()).rejects.toThrow(
-    new Error("没有管理员 admin，须设置 ADMIN_PASSWORD_HASH，用 pnpm hash-password 生成"),
+    new Error("没有管理员 admin，须设置 ADMIN_PASSWORD_HASH，用 pnpm cli hash-password 生成"),
   );
   expect(await db.$count(users)).toBe(0);
 });
@@ -52,7 +52,7 @@ test.for([
   ["参数不同的哈希", await new PasswordHasher({ logN: 11 }).hash("Admin-Password-1")],
 ] as const)("ADMIN_PASSWORD_HASH 是%s时抛出，不创建管理员", async ([, value], { app, db }) => {
   await expect(initialAdmin(app, value).onApplicationBootstrap()).rejects.toThrow(
-    new Error("ADMIN_PASSWORD_HASH 不是按当前参数计算的密码哈希，用 pnpm hash-password 生成"),
+    new Error("ADMIN_PASSWORD_HASH 不是按当前参数计算的密码哈希，用 pnpm cli hash-password 生成"),
   );
   expect(await db.$count(users)).toBe(0);
 });

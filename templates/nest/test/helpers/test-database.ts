@@ -159,7 +159,7 @@ export async function checkResetScope(
   }
 }
 
-/** 连接 `database` 的驱动参数，与迁移入口一样经 `validateDatabaseEnv()` 与 `connectionConfig()` 得到。 */
+/** 连接 `database` 的驱动参数，与 migrate 命令一样经 `validateDatabaseEnv()` 与 `connectionConfig()` 得到。 */
 export function clientConfig(database: DatabaseVariables): ConnectConfig {
   return connectionConfig(validateDatabaseEnv(database));
 }

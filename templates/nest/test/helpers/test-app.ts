@@ -13,7 +13,7 @@ import { test as baseTest } from "vite-plus/test";
 import { AppModule } from "#/app.module.ts";
 import { nodeAdapterOptions, setupApplication } from "#/app.setup.ts";
 import { type EnvironmentVariables, validateEnv } from "#/core/config/env.validation.ts";
-import { createLoggerParams } from "#/core/logging/logging.config.ts";
+import { createLoggerOptions } from "#/core/logging/logging.config.ts";
 import type { Database } from "#/database/database.ts";
 
 import { LogCapture, LogView } from "./log-capture.ts";
@@ -71,7 +71,7 @@ export const test = baseTest
         .overrideProvider(PARAMS_PROVIDER_TOKEN)
         .useFactory({
           factory: (config: ConfigService<EnvironmentVariables, true>, cls: ClsService) =>
-            createLoggerParams(config, cls, logCapture),
+            createLoggerOptions(config, cls, logCapture),
           inject: [ConfigService, ClsService],
         })
         .overrideProvider(PasswordHasher)

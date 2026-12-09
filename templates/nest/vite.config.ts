@@ -1,8 +1,15 @@
 import { defineConfig } from "vite-plus";
 
-// src/ 不能导入 test/，见 lint 的 overrides 中 src/** 一组。src/ 下按目录限制导入的几组都列上它：同一条规则在后面
-// 一组中的选项替换前面一组的，不合并。
+// 下面两项限制 src/ 的导入，见 lint 的 overrides 中 src/** 一组。src/ 下按目录限制导入的几组都列上它们：同一条规则
+// 在后面一组中的选项替换前面一组的，不合并。
 const noTestImports = { regex: "^#test/", message: "src/ 不能导入 test/" };
+// 写日志用 Nest 的 Logger，不注入 nestjs-pino 的日志器，见 README 的「日志」。它的 Logger 与 Nest 的同名，自动导入时
+// 容易选错。
+const noPinoLogger = {
+  name: "nestjs-pino",
+  importNames: ["PinoLogger", "InjectPinoLogger", "Logger"],
+  message: "写日志用 @nestjs/common 的 Logger，见 README 的「日志」",
+};
 
 // 格式化、lint、类型检查、测试与打包配置。pnpm check 运行 vp check，按这份配置检查整个项目。
 export default defineConfig({
@@ -149,7 +156,9 @@ export default defineConfig({
         // testcontainers）打进 dist/，测试专用的设置（如降低了成本的密码哈希器）用在生产中，类型检查与打包都不报错。
         // 同下面两组一样也作用于 src/ 中的单元测试。这一组要在下面两组之前，否则它的选项替换它们的。
         files: ["src/**"],
-        rules: { "no-restricted-imports": ["error", { patterns: [noTestImports] }] },
+        rules: {
+          "no-restricted-imports": ["error", { paths: [noPinoLogger], patterns: [noTestImports] }],
+        },
       },
       {
         // 依赖方向是 modules → database → core，反过来导入就形成双向依赖。core 放横切的基础设施，供 database 与
@@ -159,6 +168,7 @@ export default defineConfig({
           "no-restricted-imports": [
             "error",
             {
+              paths: [noPinoLogger],
               patterns: [
                 { regex: "^#/modules/", message: "src/core 不能导入 src/modules" },
                 { regex: "^#/database/", message: "src/core 不能导入 src/database" },
@@ -175,6 +185,7 @@ export default defineConfig({
           "no-restricted-imports": [
             "error",
             {
+              paths: [noPinoLogger],
               patterns: [
                 { regex: "^#/modules/", message: "src/database 不能导入 src/modules" },
                 noTestImports,
@@ -277,8 +288,8 @@ export default defineConfig({
     ],
   },
   pack: {
-    // 应用、迁移与计算密码哈希三个入口，构建为 dist/main.mjs、dist/migrate.mjs 与 dist/hash-password.mjs。
-    entry: ["src/main.ts", "src/migrate.ts", "src/hash-password.ts"],
+    // 应用与命令两个入口，构建为 dist/main.mjs 与 dist/cli.mjs。
+    entry: ["src/main.ts", "src/cli.ts"],
     sourcemap: true,
   },
 });
