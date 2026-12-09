@@ -120,15 +120,15 @@
 
 - **跟踪：** [drizzle-team/drizzle-orm#6083](https://github.com/drizzle-team/drizzle-orm/issues/6083)（OPEN）。修复的拉取请求 [drizzle-team/drizzle-orm#6084](https://github.com/drizzle-team/drizzle-orm/pull/6084)（OPEN）只改 node-postgres，不覆盖 `drizzle-orm/postgres`。
 - **现象：** 把 `tx` 保存到回调之外，事务结束后再用它查询仍然成功（2026-12-01 用 `drizzle-orm/postgres` 实测）。查询发到已归还连接池的那条连接上，不在原事务中；这条连接可能已借给别的请求，查询会混进那个请求的事务（据源码推断，未实测）。类型检查不阻止这种写法。
-- **模板：** nest，审计表任务（未实施）。计划：README 约定 `tx` 只在 `db.transaction()` 的回调中使用，不存入字段、闭包或上下文，也不从回调返回。
+- **模板：** nest。README「数据库」的事务写法：`tx` 只在 `db.transaction()` 的回调中使用，不存入字段、闭包或请求上下文，也不从回调返回。
 - **修复后：** 事务结束后使用 `tx` 会报错时，删掉这条约定。
 
 ### 事务连接断开后，连接池的连接要等事务回调结束才归还
 
 - **跟踪：** [drizzle-team/drizzle-orm#6701](https://github.com/drizzle-team/drizzle-orm/issues/6701)（OPEN）。issue 针对 node-postgres，`drizzle-orm/postgres` 同样如此：连接池只在 `withTx` 的 `finally` 中归还事务的连接（v1.0.0-rc.6 的 `postgres/src/pool.ts` 第 917–935 行），不随连接关闭提前结束事务。
 - **现象：** 事务回调中等待外部操作时，即使 PostgreSQL 已终止这条连接，事务也不结束，连接一直占着连接池，直到回调返回。2026-12-01 实测：`max: 1` 的连接池，连接被终止后第二个查询等到取连接超时；回调返回后，事务以 `connection is closed` 失败，连接才离开连接池。
-- **模板：** nest，审计表任务（未实施）。计划：README 约定事务回调中只做数据库操作，外部调用放在事务之前或之后；测试覆盖事务中途连接被终止的情况。
-- **修复后：** 改写这条约定的理由与对应的测试。
+- **模板：** nest。README「数据库」的事务写法：回调中只做数据库操作，耗时的外部操作放在事务之前或之后。模板的业务代码没有使用事务，事务中途连接被终止的情况没有测试。
+- **修复后：** 改写这条约定的理由。
 
 ### 关系查询的过滤条件写裸值时出错
 
@@ -137,8 +137,17 @@
   - 裸 `Date` 条件被静默丢弃，查询没有 `WHERE`（#6638）；
   - 值为 `undefined` 的字段在运行时报错，类型检查允许这种写法（#6180）；
   - `{ field: null }` 在运行时报错（#5418）。
-- **模板：** nest，审计表任务（未实施）。计划：README 约定关系查询的过滤条件一律写操作符，如 `{ eq: value }`、`{ isNull: true }`；动态条件先剔除值为 `undefined` 的字段。
+- **模板：** nest。README「数据库」约定关系查询的过滤条件一律写操作符，如 `{ eq: value }`、`{ isNull: true }`；动态条件先去掉值为 `undefined` 的字段。
 - **修复后：** 三个 issue 都修复后，删掉这条约定。
+
+## @nestjs/authentication 1.0.0（2026-12-05 核对）
+
+### 存储契约测试的用户 id 是 `user-<uuid>`，也不建用户
+
+- **跟踪：** 没有 issue。1.0.0 的 `lib/testing/index.ts` 第 914 行：`const uid = () => \`user-${randomUUID()}\`;`，契约用例直接以它调用存储，不经应用建用户。
+- **现象：** 刷新令牌表的 `user_id` 是引用 `users.id` 的 uuid 外键时，契约用例写入的令牌违反类型与外键约束。
+- **模板：** nest。`test/auth-store.test.ts` 经一层转换调用存储：去掉 `user-` 前缀，保存令牌前补建这个用户，读出的记录补回前缀；id 不以 `user-` 开头时转换抛出错误，契约用例全部失败。
+- **修复后：** 契约测试能由应用建用户、以建出的用户 id 调用存储时，改用它，去掉转换。只能指定用户 id 的生成方式时，只去掉前缀的转换，保存令牌前仍要补建用户。用户 id 的形式变化时，按新形式改转换。
 
 ## testcontainers 12.2.2（2026-12-01 核对）
 

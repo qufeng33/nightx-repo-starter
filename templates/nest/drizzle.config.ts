@@ -4,6 +4,6 @@ import { defineConfig } from "drizzle-kit";
 // 执行，见 README 的「数据库」。
 export default defineConfig({
   dialect: "postgresql",
-  schema: "./src/database/schema.ts",
+  schema: "./src/database/schema/index.ts",
   out: "./drizzle",
 });

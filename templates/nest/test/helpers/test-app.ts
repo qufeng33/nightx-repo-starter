@@ -1,3 +1,6 @@
+import { randomBytes, randomUUID } from "node:crypto";
+
+import { PasswordHasher } from "@nestjs/authentication";
 import type { Type } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { getDrizzleToken } from "@nestjs/drizzle";
@@ -14,7 +17,17 @@ import { createLoggerParams } from "#/core/logging/logging.config.ts";
 import type { Database } from "#/database/database.ts";
 
 import { LogCapture, LogView } from "./log-capture.ts";
+import { testPasswordHasher } from "./password-hasher.ts";
 import { TEMPLATE_DATABASE, createTestDatabase } from "./test-database.ts";
+
+/**
+ * 测试应用默认的环境变量，连接数据库的除外。`JWT_SECRET` 随机生成；应用启动时没有管理员就要读
+ * `ADMIN_PASSWORD_HASH`，默认给一个按 {@link testPasswordHasher} 的参数计算的哈希，密码随机，用例不以它登录。
+ */
+const defaultEnvironment = {
+  JWT_SECRET: randomBytes(32).toString("base64"),
+  ADMIN_PASSWORD_HASH: await testPasswordHasher.hash(randomUUID()),
+};
 
 /**
  * 请求测试用的 `test`。每个用例开始前清理本文件的测试库，用例从空的业务表开始。应用的配置只来自 `database` 与
@@ -27,7 +40,7 @@ import { TEMPLATE_DATABASE, createTestDatabase } from "./test-database.ts";
 export const test = baseTest
   // 应用经 pino 写出的日志，包括初始化时的。用例中断言日志用 logs。
   .extend("logCapture", { scope: "file" }, () => new LogCapture())
-  // 应用的环境变量，默认为空；连接数据库的变量由 database 夹具提供。
+  // 应用的环境变量，默认为空；连接数据库的变量由 database 夹具提供，其余的默认值见 defaultEnvironment，都可在这里覆盖。
   .extend("environment", { scope: "file" }, {} as NodeJS.ProcessEnv)
   // 只供测试的控制器，与 AppModule 一同注册。
   .extend("controllers", { scope: "file" }, [] as Type[])
@@ -51,7 +64,7 @@ export const test = baseTest
       const rootModule = AppModule.forRoot({
         ignoreEnvFile: true,
         skipProcessEnv: true,
-        load: [() => validateEnv({ ...database, ...environment })],
+        load: [() => validateEnv({ ...database, ...defaultEnvironment, ...environment })],
       });
       // 与 app.module.ts 用同一个工厂函数，级别同样取自配置，只是日志写进 logCapture。
       const moduleRef = await Test.createTestingModule({ imports: [rootModule], controllers })
@@ -61,6 +74,8 @@ export const test = baseTest
             createLoggerParams(config, cls, logCapture),
           inject: [ConfigService, ClsService],
         })
+        .overrideProvider(PasswordHasher)
+        .useValue(testPasswordHasher)
         .compile();
       const app = moduleRef.createNestApplication<NestNodeApplication>(
         new NodeAdapter(nodeAdapterOptions),

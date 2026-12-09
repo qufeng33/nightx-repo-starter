@@ -1,21 +1,10 @@
 import type { ConfigService } from "@nestjs/config";
 import { type ConnectConfig, drizzle } from "drizzle-orm/postgres";
 
-import type { EnvironmentVariables } from "#/core/config/env.validation.ts";
+import type { DatabaseEnvironment, EnvironmentVariables } from "#/core/config/env.validation.ts";
 
 import { runMigrations } from "./migrations.ts";
 import { relations } from "./relations.ts";
-
-/** 连接数据库用到的环境变量。 */
-export type DatabaseEnvironment = Pick<
-  EnvironmentVariables,
-  | "DATABASE_HOST"
-  | "DATABASE_PORT"
-  | "DATABASE_USER"
-  | "DATABASE_PASSWORD"
-  | "DATABASE_NAME"
-  | "DATABASE_SSL"
->;
 
 /**
  * 应用连接池的连接数上限。与驱动的默认值相同，写明是因为测试按它设置 PostgreSQL 的连接数上限。

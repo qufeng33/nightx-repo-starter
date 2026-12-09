@@ -3,7 +3,7 @@
 import "./core/validation/zod-locale.ts";
 import { Logger } from "@nestjs/common";
 
-import { validateEnv } from "./core/config/env.validation.ts";
+import { validateDatabaseEnv } from "./core/config/env.validation.ts";
 import { createStartupLogger } from "./core/logging/logging.config.ts";
 import { connectionConfig } from "./database/database.config.ts";
 import { runMigrations } from "./database/migrations.ts";
@@ -11,7 +11,7 @@ import { runMigrations } from "./database/migrations.ts";
 Logger.overrideLogger(createStartupLogger(process.env.LOG_LEVEL));
 
 try {
-  await runMigrations(connectionConfig(validateEnv(process.env)));
+  await runMigrations(connectionConfig(validateDatabaseEnv(process.env)));
 } catch (error) {
   new Logger("Migrations").error(error);
   process.exitCode = 1;

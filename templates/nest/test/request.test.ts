@@ -1,12 +1,16 @@
+import { Public } from "@nestjs/authentication";
 import { BadRequestException, Body, Controller, Get, Header, Post, Query } from "@nestjs/common";
 import { describe, expect, vi } from "vite-plus/test";
 import { z } from "zod";
+
+import { ResponseSchema } from "#/core/http/response-schema.decorator.ts";
 
 import { test } from "./helpers/test-app.ts";
 
 const echoSchema = z.object({ name: z.string() });
 
-// 模板没有业务路由，测试用这个控制器检查全局前缀、请求校验、请求日志的字段与出错时的日志。
+// 测试用这个控制器检查全局前缀、请求校验、响应的字段、请求日志的字段与出错时的日志。不要求登录，请求不必带令牌。
+@Public()
 @Controller("fixture")
 class FixtureController {
   @Post("echo")
@@ -15,6 +19,15 @@ class FixtureController {
     @Query("page", { schema: z.coerce.number() }) page: number,
   ): { body: z.infer<typeof echoSchema>; page: number } {
     return { body, page };
+  }
+
+  @Get("list")
+  @ResponseSchema(echoSchema)
+  list(): { name: string; extra: string }[] {
+    return [
+      { name: "一", extra: "未声明" },
+      { name: "二", extra: "未声明" },
+    ];
   }
 
   @Get()
@@ -36,6 +49,16 @@ class FixtureController {
     });
   }
 }
+
+// 返回数组时传入单个元素的结构，如上面的 list()；传入数组的结构时编译失败。
+// @ts-expect-error -- 拦截器把结构分别用于每个元素，数组的结构在运行时校验失败
+ResponseSchema(z.array(echoSchema));
+
+// 处理方法的返回值或数组的元素不能赋给结构的输入类型时编译失败。
+// @ts-expect-error -- 返回值缺少结构中的 name
+ResponseSchema(echoSchema)({}, "one", { value: () => ({ title: "一" }) });
+// @ts-expect-error -- 数组的元素缺少结构中的 name
+ResponseSchema(echoSchema)({}, "many", { value: () => [{ title: "一" }] });
 
 test.override("controllers", [FixtureController]);
 
@@ -90,6 +113,14 @@ describe("请求校验", () => {
     });
     expect(response.statusCode, response.body).toBe(201);
     expect(response.json()).toEqual({ body: { name: "示例" }, page: 2 });
+  });
+});
+
+describe("响应的字段", () => {
+  test("返回数组时结构分别用于每个元素", async ({ app }) => {
+    const response = await app.inject({ method: "GET", url: "/api/fixture/list" });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json()).toEqual([{ name: "一" }, { name: "二" }]);
   });
 });
 
