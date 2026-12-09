@@ -55,15 +55,26 @@ export class UsersRepository {
     await this.db.update(users).set({ passwordHash }).where(eq(users.id, id));
   }
 
-  async changePassword(id: string, passwordHash: string): Promise<User | undefined> {
+  changePassword(id: string, passwordHash: string): Promise<User | undefined> {
+    return this.replacePassword(eq(users.id, id), { passwordHash, passwordChangeRequired: false });
+  }
+
+  resetPassword(username: string, passwordHash: string): Promise<User | undefined> {
+    return this.replacePassword(eq(users.username, username), {
+      passwordHash,
+      passwordChangeRequired: true,
+    });
+  }
+
+  // 换成新密码的写入都经这里：新的哈希与递增的会话版本在同一条语句中写入，此前签发的令牌随之失效。
+  private async replacePassword(
+    where: SQL,
+    values: { passwordHash: string; passwordChangeRequired: boolean },
+  ): Promise<User | undefined> {
     const [user] = await this.db
       .update(users)
-      .set({
-        passwordHash,
-        sessionVersion: sql`${users.sessionVersion} + 1`,
-        passwordChangeRequired: false,
-      })
-      .where(eq(users.id, id))
+      .set({ ...values, sessionVersion: sql`${users.sessionVersion} + 1` })
+      .where(where)
       .returning(userColumns);
     return user;
   }

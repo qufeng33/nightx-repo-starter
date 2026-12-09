@@ -1,10 +1,12 @@
 import { PasswordHasher } from "@nestjs/authentication";
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 
 import type { User } from "#/database/schema/users.ts";
 import { UsersService } from "#/modules/users/users.service.ts";
 
-/** 校验与修改密码，写法同 Nest 文档 Authentication 的 `CredentialsService`。 */
+import { randomPassword } from "./random-password.ts";
+
+/** 校验、修改与重置密码，前两者的写法同 Nest 文档 Authentication 的 `CredentialsService`。 */
 @Injectable()
 export class CredentialsService {
   constructor(
@@ -59,5 +61,24 @@ export class CredentialsService {
       throw new BadRequestException("当前密码错误");
     }
     return user;
+  }
+
+  /**
+   * 重置用户 `username` 的密码：随机生成符合设置密码规则的新密码，与递增的会话版本一同写入，并标记须先修改密码。此前
+   * 签发的令牌随之失效。
+   *
+   * @returns 新密码。
+   * @throws {NotFoundException} 没有这个用户。
+   */
+  async resetPassword(username: string): Promise<string> {
+    const password = randomPassword();
+    const user = await this.usersService.resetPassword(
+      username,
+      await this.passwordHasher.hash(password),
+    );
+    if (user === undefined) {
+      throw new NotFoundException(`没有用户 ${username}`);
+    }
+    return password;
   }
 }

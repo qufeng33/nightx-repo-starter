@@ -4,7 +4,7 @@ import type { ConfigService } from "@nestjs/config";
 import type { EnvironmentVariables } from "#/core/config/env.validation.ts";
 
 /**
- * 计算密码哈希的参数，应用与 `pnpm hash-password` 共用：`ADMIN_PASSWORD_HASH` 要按应用的参数计算。空对象即认证库
+ * 计算密码哈希的参数，应用与 `hash-password` 命令共用：`ADMIN_PASSWORD_HASH` 要按应用的参数计算。空对象即认证库
  * 的默认值。
  */
 export const passwordHasherOptions: PasswordHasherOptions = {};

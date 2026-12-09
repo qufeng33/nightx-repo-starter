@@ -6,13 +6,12 @@ import { type NestNodeApplication, NodeAdapter } from "@nestjs/platform-node";
 
 import { AppModule } from "./app.module.ts";
 import { nodeAdapterOptions, setupApplication } from "./app.setup.ts";
-import { type EnvironmentVariables, validateEnv } from "./core/config/env.validation.ts";
-import { createStartupLogger } from "./core/logging/logging.config.ts";
+import { type EnvironmentVariables, processEnvConfig } from "./core/config/env.validation.ts";
+import { createStartupLogger, logUncaughtErrors } from "./core/logging/logger.ts";
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestNodeApplication>(
-    // .env 由启动脚本的 --env-file-if-exists 读入进程的环境变量，ConfigModule 不读 .env 文件。
-    AppModule.forRoot({ ignoreEnvFile: true, validate: validateEnv }),
+    AppModule.forRoot(processEnvConfig),
     new NodeAdapter(nodeAdapterOptions),
     // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- 选项类型是类，文档写法是传对象字面量
     {
@@ -34,11 +33,6 @@ async function bootstrap(): Promise<void> {
   new Logger("Bootstrap").log(`已启动：${await app.getUrl()}`);
 }
 
-// 未捕获的异常与未处理的拒绝使进程退出前，记一条 fatal 日志。只观察：之后 Node.js 照常把错误栈写到标准错误，
-// 以退出码 1 结束进程，见 Node.js 文档的 [uncaughtExceptionMonitor](https://nodejs.org/api/process.html#event-uncaughtexceptionmonitor)。
-// 改成监听 uncaughtException 或 unhandledRejection 时，Node.js 不再按默认方式退出。
-process.on("uncaughtExceptionMonitor", (error, origin) => {
-  new Logger("Process").fatal(error, { origin });
-});
-
+logUncaughtErrors();
+// 启动失败（如端口被占用）时拒绝，由 logUncaughtErrors() 记日志后以退出码 1 结束。
 await bootstrap();

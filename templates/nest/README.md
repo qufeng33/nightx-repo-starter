@@ -23,16 +23,15 @@ cp .env.example .env # 把 DATABASE_* 改成本地 PostgreSQL 的连接信息，
 pnpm dev             # 启动开发服务，默认端口 3000；先执行尚未执行的迁移
 ```
 
-| 命令                 | 作用                                                                                                                                                 |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`           | 用 `vpx --watch` 直接运行 TypeScript 源码，日志经 pino-pretty 格式化；改动后以 `SIGINT` 重启，不经过停机前的等待；不做类型检查                       |
-| `pnpm check`         | 格式、lint 与类型检查                                                                                                                                |
-| `pnpm test`          | 运行单元测试与请求测试；请求测试需要 Docker                                                                                                          |
-| `pnpm build`         | 用 `vp pack` 打包成应用入口 `dist/main.mjs`、迁移入口 `dist/migrate.mjs` 与计算密码哈希的入口 `dist/hash-password.mjs`，依赖保持外部引用，附源码映射 |
-| `pnpm start`         | 运行构建产物；开启源码映射，错误栈中的位置指向 `src/` 下的源码                                                                                       |
-| `pnpm db:generate`   | 按 `src/database/schema/` 中的表生成迁移文件，写入 `drizzle/`                                                                                        |
-| `pnpm db:migrate`    | 运行 `dist/migrate.mjs`，只执行迁移，要先构建                                                                                                        |
-| `pnpm hash-password` | 运行 `dist/hash-password.mjs`，在终端中输入初始管理员的密码，输出 `ADMIN_PASSWORD_HASH` 的值，要先构建，见[登录与令牌](#登录与令牌)                  |
+| 命令               | 作用                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm dev`         | 用 `vpx --watch` 直接运行 TypeScript 源码，日志经 pino-pretty 格式化；改动后以 `SIGINT` 重启，不经过停机前的等待；不做类型检查 |
+| `pnpm check`       | 格式、lint 与类型检查                                                                                                          |
+| `pnpm test`        | 运行单元测试与请求测试；请求测试需要 Docker                                                                                    |
+| `pnpm build`       | 用 `vp pack` 打包成应用入口 `dist/main.mjs` 与命令入口 `dist/cli.mjs`，依赖保持外部引用，附源码映射                            |
+| `pnpm start`       | 运行应用的构建产物；开启源码映射，错误栈中的位置指向 `src/` 下的源码                                                           |
+| `pnpm db:generate` | 按 `src/database/schema/` 中的表生成迁移文件，写入 `drizzle/`                                                                  |
+| `pnpm cli <命令>`  | 运行 `dist/cli.mjs` 中的命令，如 `pnpm cli migrate`，要先构建，见[命令](#命令)                                                 |
 
 ## 目录结构
 
@@ -47,15 +46,15 @@ drizzle.config.ts       drizzle-kit 的配置，只供 pnpm db:generate 使用
 drizzle/                迁移文件
 src/
   main.ts               应用入口：创建、设置并启动应用
-  migrate.ts            迁移入口
-  hash-password.ts      计算初始管理员密码哈希的入口
+  cli.ts                命令入口：注册 commands/ 中的命令
   app.module.ts         根模块
   app.setup.ts          main.ts 与测试共用的应用设置
+  commands/             命令行的命令，见「命令」
   core/                 横切的基础设施
     config/             环境变量的校验
     context/            请求上下文与追踪 id
     http/               HTTP 请求与响应的统一处理
-    logging/            日志配置
+    logging/            日志
     validation/         zod 的全局设置
   database/             连接、迁移、各表共用的列与数据库的健康检查
     schema/             表结构，每张表一个文件
@@ -79,7 +78,7 @@ test/                   请求测试
   - 三层中同一操作用同一个方法名，照 `nest g resource` 生成的控制器与服务：`create`、`findAll`、`findOne(id)`、`update(id, …)`、`remove(id)`。按主键之外的唯一字段查找写 `findOneBy<字段>`、`existsBy<字段>`，如 `existsByUsername`；只取或只改部分列的写明是哪部分，如 `findCredentials(id)`、`findCredentialsByUsername`、`updatePasswordHash`；其他操作用业务上的名称，如 `changePassword`。Nest 文档 Authentication 的 `UsersRepository` 写 `findById(id)`、`findCredentials(email)`；这里主键都不写进名称，与 `findOne(id)` 一致。
   - 列表按是否分页分开命名：分页的写 `findMany(query)`；不分页、返回全部符合条件的行写 `findAll`，可以带查询参数或条件，如 `findAll(query)`、`findAll(where)`，只用于结果行数有上限的查询。`nest g resource` 与 Nest 文档 Controllers 一节都只用 `findAll`，分页的列表也写作 `findAll(@Query() query)`；这里分开命名，看名称就知道结果是否分页，评审时容易发现没有分页的查询。`findMany` 取自 Drizzle 关系查询与 Prisma 的方法名。
 - 导入上级目录中的文件写 `#/` 或 `#test/` 开头的路径，如 `#/database/database.health.ts`、`#test/helpers/password-hasher.ts`；同一目录及其子目录中的文件写 `./`。`package.json` 的 `imports` 把 `#/*` 映射到 `./src/*`、`#test/*` 映射到 `./test/*`，这是 Node.js 的子路径导入，运行、类型检查、测试、打包与 drizzle-kit 都按它解析，不必另配 tsconfig 的 `paths` 与各工具的别名。路径不随导入它的文件的位置变化，依赖方向的检查只需匹配这两种开头的路径。写 `../` 时 oxlint 的 `import/no-relative-parent-imports` 报错。
-- 文件名照 Nest 的写法：Nest 的构件写成 `<名称>.<类型>.ts`，如 `health.module.ts`、`health.controller.ts`、`context.middleware.ts`；交给 `forRootAsync()` 的参数工厂写成 `<名称>.config.ts`，如 `logging.config.ts`；请求与响应的 zod 结构写在 `<模块名>.schemas.ts`，同 Nest 文档 Authentication 中的 `auth.schemas.ts`，表的基础结构写在表所在的文件；Nest 文档 Serialization 把响应的结构单独写在 `user-response.schema.ts`，这里一个模块的结构放在同一个文件中。`env.validation.ts` 取自 Nest 的配置文档，`app.setup.ts` 与 `app.module.ts` 并列。其他文件只用名称，如 `app-context.ts`、`zod-locale.ts`。`.interface.ts` 只放类型，`app-context.ts` 还有生成追踪 id 的函数，所以不用这个后缀。
+- 文件名照 Nest 的写法：Nest 的构件写成 `<名称>.<类型>.ts`，如 `health.module.ts`、`health.controller.ts`、`context.middleware.ts`；注册 Nest 模块的选项工厂与它所用的选项写成 `<名称>.config.ts`，如 `logging.config.ts` 中交给 `LoggerModule.forRootAsync()` 的 `createLoggerOptions()`、`auth.config.ts` 中命令也用的 `passwordHasherOptions`；`ConfigModule` 的选项 `processEnvConfig` 与环境变量的校验同在 `env.validation.ts`，`NodeAdapter` 的选项在 `app.setup.ts`；请求与响应的 zod 结构写在 `<模块名>.schemas.ts`，同 Nest 文档 Authentication 中的 `auth.schemas.ts`，表的基础结构写在表所在的文件；Nest 文档 Serialization 把响应的结构单独写在 `user-response.schema.ts`，这里一个模块的结构放在同一个文件中。`env.validation.ts` 取自 Nest 的配置文档，`app.setup.ts` 与 `app.module.ts` 并列。其他文件只用名称，如 `app-context.ts`、`zod-locale.ts`。`.interface.ts` 只放类型，`app-context.ts` 还有生成追踪 id 的函数，所以不用这个后缀。
 - 项目使用 ESM（`"type": "module"`）。
 
 ## 环境变量
@@ -94,8 +93,8 @@ test/                   请求测试
 | `DATABASE_PASSWORD`   | 必填      | 数据库账号的密码                                                                                                                                                                           |
 | `DATABASE_NAME`       | 必填      | 数据库名                                                                                                                                                                                   |
 | `DATABASE_SSL`        | `disable` | 取值同 libpq 的 `sslmode`：`disable` 不加密；`require` 加密但不校验证书；`verify-ca` 校验证书链；`verify-full` 还校验证书中的主机名与连接的主机是否相符。校验用的根证书见[数据库](#数据库) |
-| `JWT_SECRET`          | 必填      | 签名访问令牌的 HS256 密钥，至少 32 字节，用 `openssl rand -base64 32` 生成；只有应用读取，迁移入口不读，见[登录与令牌](#登录与令牌)                                                        |
-| `ADMIN_PASSWORD_HASH` | 不设置    | 初始管理员 `admin` 的密码哈希，用 `pnpm hash-password` 生成。没有管理员时必须设置，只在创建它时读取，见[登录与令牌](#登录与令牌)                                                           |
+| `JWT_SECRET`          | 必填      | 签名访问令牌的 HS256 密钥，至少 32 字节，用 `openssl rand -base64 32` 生成；应用与启动应用的命令读取，`migrate` 命令不读，见[登录与令牌](#登录与令牌)                                      |
+| `ADMIN_PASSWORD_HASH` | 不设置    | 初始管理员 `admin` 的密码哈希，用 `pnpm cli hash-password` 生成。没有管理员时必须设置，只在创建它时读取，见[登录与令牌](#登录与令牌)                                                       |
 
 - 启动时由 `@nestjs/config` 的 `ConfigModule` 读取进程的环境变量，用 `src/core/config/env.validation.ts` 的 `envSchema`（zod）校验。值无效时进程退出，错误信息逐行列出变量名与原因，不含变量的值：
 
@@ -108,18 +107,18 @@ test/                   请求测试
 
 - 校验写成 `ConfigModule` 的 `validate` 函数（`validateEnv()`），不用 `validationSchema`：后者也接受 zod 的 schema，但错误信息的前缀固定为英文 `Config validation error: `，也不能只对环境变量使用「未设置」「不能为空」这两条消息。
 
-- `pnpm dev`、`pnpm start` 与 `pnpm db:migrate` 读取项目根目录的 `.env`，可由 `.env.example` 复制得到；环境中已设置的变量优先。直接运行 `node dist/main.mjs`、`node dist/migrate.mjs` 时不读取 `.env`，`ConfigModule` 自己也不读（`ignoreEnvFile`）。`.env` 由 Node.js 解析，规则与 dotenv 有差异：不支持 `KEY: value` 写法，引号内不支持转义的引号。找不到 `.env` 时，Node.js 向标准错误写一行文本 `.env not found. Continuing without it.`，它不是应用的日志。
-- 新加变量时，在 `envSchema` 中加一项；连接数据库的变量加在 `databaseEnvSchema` 中，迁移入口与测试连接数据库时只校验这一组。字符串变量写 `.min(1)` 或更严格的规则（如 `z.url()`、`z.enum()`），否则空字符串被当作合法值，`env.validation.test.ts` 会因此失败。自定义的错误消息不要写入变量的值：`validateEnv()` 原样输出消息，值可能是密钥。
-- 读取配置时注入 `ConfigService<EnvironmentVariables, true>`，用 `get("PORT", { infer: true })` 取值，所在模块导入 `ConfigModule`；不直接读 `process.env`。例外只在两个入口：`main.ts` 与 `migrate.ts` 的启动日志器在配置校验之前创建，直接取 `LOG_LEVEL`，见[日志](#日志)；`migrate.ts` 不创建 Nest 应用，直接用 `validateDatabaseEnv()` 校验 `process.env` 中连接数据库的变量，不要求应用的其他变量（如 `JWT_SECRET`）。泛型写在注入处：不写时 `get()` 接受任意键、返回 `any`；写成类型别名再注入时，别名只能用 `import type` 导入，启动时报找不到依赖，见[依赖注入](#依赖注入)。
+- `pnpm dev`、`pnpm start` 与 `pnpm cli` 读取项目根目录的 `.env`，可由 `.env.example` 复制得到；环境中已设置的变量优先。直接运行 `node dist/main.mjs`、`node dist/cli.mjs` 时不读取 `.env`，`ConfigModule` 自己也不读（`ignoreEnvFile`）。`.env` 由 Node.js 解析，规则与 dotenv 有差异：不支持 `KEY: value` 写法，引号内不支持转义的引号。找不到 `.env` 时，Node.js 向标准错误写一行文本 `.env not found. Continuing without it.`，它不是应用的日志。
+- 新加变量时，在 `envSchema` 中加一项；连接数据库的变量加在 `databaseEnvSchema` 中，`migrate` 命令与测试连接数据库时只校验这一组。字符串变量写 `.min(1)` 或更严格的规则（如 `z.url()`、`z.enum()`），否则空字符串被当作合法值，`env.validation.test.ts` 会因此失败。自定义的错误消息不要写入变量的值：`validateEnv()` 原样输出消息，值可能是密钥。
+- 读取配置时注入 `ConfigService<EnvironmentVariables, true>`，用 `get("PORT", { infer: true })` 取值，所在模块导入 `ConfigModule`；不直接读 `process.env`。例外只在入口与不创建 Nest 应用的命令：`main.ts` 与 `cli.ts` 的日志器在配置校验之前创建，直接取 `LOG_LEVEL`，见[日志](#日志)；`migrate` 命令不创建 Nest 应用，直接用 `validateDatabaseEnv()` 校验 `process.env` 中连接数据库的变量，不要求应用的其他变量（如 `JWT_SECRET`），见[命令](#命令)。泛型写在注入处：不写时 `get()` 接受任意键、返回 `any`；写成类型别名再注入时，别名只能用 `import type` 导入，启动时报找不到依赖，见[依赖注入](#依赖注入)。
 - 不用 `@nestjs/config` 的 `registerAs()` 定义分组的配置：它的工厂不接收参数，只能直接读 `process.env`，读到的是未经 `envSchema` 转换的字符串；请求测试中应用的配置不在 `process.env` 中，它也读不到，见[测试](#测试)。
 
 ## 后端约定
 
 ### 应用的组装
 
-- `AppModule` 的 `@Module()` 列出全部模块，写法同 NestJS 官方的模板。配置是例外：`AppModule.forRoot(options)` 由调用方传入 `ConfigModule.forRoot()` 的选项。`main.ts` 传入读取并校验进程环境变量的选项；测试经 `load` 传入各文件的配置，并设置 `skipProcessEnv`，配置不取自也不写入 `process.env`。`ConfigModule.forRoot()` 在调用时就读取、校验 `process.env`，并把默认值写回 `process.env`，写在 `@Module()` 里时导入根模块就会执行，测试无法按文件换配置。
+- `AppModule` 的 `@Module()` 列出全部模块，写法同 NestJS 官方的模板。配置是例外：`AppModule.forRoot(options)` 由调用方传入 `ConfigModule.forRoot()` 的选项。应用与命令传入 `processEnvConfig`，读取并校验进程的环境变量；测试经 `load` 传入各文件的配置，并设置 `skipProcessEnv`，配置不取自也不写入 `process.env`。`ConfigModule.forRoot()` 在调用时就读取、校验 `process.env`，并把默认值写回 `process.env`，写在 `@Module()` 里时导入根模块就会执行，测试无法按文件换配置。
 - 只能写在应用实例上、模块里注册不了的设置，都放在 `app.setup.ts`：NodeAdapter 的选项与 `setupApplication()`。测试调用同一组函数，与生产走同一套接线；这类设置写在 `main.ts` 里，测试就测不到。
-- zod 的校验消息用中文：`src/core/validation/zod-locale.ts` 调用 `z.config(z.locales.zhCN())`，这是整个进程的全局设置。`main.ts`、`migrate.ts` 与 `hash-password.ts` 最先导入它，测试由 `vite.config.ts` 的 `test.setupFiles` 导入；新加的入口也要最先导入它。
+- zod 的校验消息用中文：`src/core/validation/zod-locale.ts` 调用 `z.config(z.locales.zhCN())`，这是整个进程的全局设置。`main.ts` 与 `cli.ts` 最先导入它，测试由 `vite.config.ts` 的 `test.setupFiles` 导入；新加的入口也要最先导入它。
 - 全局的守卫、管道、拦截器与过滤器都在 `app.module.ts` 的 `providers` 中用 `APP_GUARD`、`APP_PIPE`、`APP_INTERCEPTOR`、`APP_FILTER` 注册，不写在其他模块里，也不用 `app.useGlobal*()`：
   - 注册在 `AppModule` 中的，测试导入 `AppModule` 时自动带上。
   - 同一类的全局增强器按在 `providers` 中的先后启用：守卫与管道按先后执行，写在前面的拦截器在外层；过滤器反过来，后写的先匹配，异常只交给第一个匹配的过滤器。写在其他模块里时，先后还取决于 Nest 扫描模块的顺序，从代码上看不出来。
@@ -186,6 +185,8 @@ test/                   请求测试
 
 - 日志是 JSON，每行一条，字段与 Nest 的 `ConsoleLogger` 的 JSON 格式相同：`level`（Nest 的级别名 `verbose`、`debug`、`log`、`warn`、`error`、`fatal`）、`message`、`context`、`pid`、`timestamp`（毫秒时间戳）；传给日志方法的对象参数合并在 `params` 中，错误在 `error` 中。格式不随 `NODE_ENV` 等环境变量变化。
 - `setupApplication()` 把 Nest 的日志器换成 nestjs-pino 的 `NativeLogger`，此后 Nest 自己的日志、各处 `new Logger()` 的日志与请求日志都由同一个 pino 实例写到标准输出。在这之前，即创建应用、校验配置期间，日志由 `main.ts` 传入的启动日志器（`json: true` 的 `ConsoleLogger`）输出，字段与级别相同；它把 `error`、`fatal` 级别写到标准错误，其余写到标准输出。启动日志不缓存（不用 `bufferLogs`）：缓存时，启动卡住期间没有任何输出。
+- 命令入口 `cli.ts` 的日志器（`createCommandLogger()`）字段与级别同启动日志器，但各级都写到标准错误，标准输出只留给命令的结果，见[命令](#命令)。
+- 代码中写日志用 Nest 的 `Logger`，如 `private readonly logger = new Logger(InitialAdminService.name)`，不注入 nestjs-pino 的日志器，lint 禁止导入 `PinoLogger`、`InjectPinoLogger` 与同名的 `Logger`；`NativeLogger` 只在 `setupApplication()` 中交给 `app.useLogger()`。nestjs-pino 的文档写明「Usage of the standard logger is recommended and idiomatic for NestJS.」；命令中 Nest 的日志器写到标准错误，nestjs-pino 的日志器却经 pino 写到标准输出，日志与命令的结果混在一起。
 - 只输出 `LOG_LEVEL` 及以上的级别，默认 `log`，`debug` 与 `verbose` 的日志不输出；排查问题时可临时调低。`LOG_LEVEL` 不能设为 `fatal`：那样 `error` 级别的日志（包括配置错误）都不输出。
   - `LOG_LEVEL` 用 Nest 的级别名，与输出的 `level` 字段、日志方法名和启动日志器接受的级别相同，不用 pino 的级别名：用 pino 的名字时，设成 `info` 输出的是 `"level":"log"`。
   - pino 的级别由 `LoggerModule.forRootAsync()` 注入 `ConfigService` 取得，Nest 的 `verbose`、`log` 对应 pino 的 `trace`、`info`；`nativeLoggerOptions` 输出时再把这两个写回 `verbose`、`log`。
@@ -197,7 +198,7 @@ test/                   请求测试
 - 请求日志的 `req` 只有 `id`（追踪 id）、`method`、`url` 与 `headers` 中的 `user-agent`，`res` 只有 `statusCode`。处理请求期间写的其他日志（如 controller 中 `Logger` 的日志）也带同样的 `req`。其余请求头与响应头都不记，包括 `Authorization`、`Cookie`、`Set-Cookie` 与以后新增的凭据头。`url` 带查询字符串，凭据不要放在查询参数里。要多记字段，改 `src/core/logging/logging.config.ts` 的 `requestLogSerializers`。
 - 探针检查失败时，terminus 另记一条 `error` 级别、消息以 `Health Check has failed!` 开头的日志，不带追踪 id。
 - 在 pino-http 之前被拒绝的请求没有请求日志，如被请求体解析器拒绝（JSON 无效、过大、字符集不支持等）：pino-http 由模块注册，在 `setupApplication()` 挂载的中间件与请求体解析器之后执行。这类请求的响应仍带 `X-Trace-Id`；拒绝它的是 `HttpException` 时，全局异常过滤器 `AllExceptionsFilter`（`src/core/http/all-exceptions.filter.ts`）记一条日志，级别为 `log`：`context` 为 `AllExceptionsFilter`，`message` 为 `请求在处理前被拒绝`，`params` 中有 `method`、`url`（带查询字符串）、`statusCode`，错误带 `type` 时还有 `type`（如请求体解析器的 `entity.parse.failed`、`entity.too.large`），顶层有 `traceId` 与 `clientIp`。它没有 `req` 与响应时间，也不记错误消息与请求体：解析失败的消息可能含请求体的开头。客户端在发送请求体的中途断开时也记这一条，`type` 为 `request.aborted`、`statusCode` 为 400，但客户端收不到响应。其他错误由 `ExceptionsHandler` 记录，见上文。`/api` 以外的路径与探针同请求日志一样不记。
-- 未捕获的异常与未处理的 Promise 拒绝使进程退出前，`main.ts` 监听的 `uncaughtExceptionMonitor` 先记一条 `fatal` 日志：`context` 为 `Process`，`params.origin` 为 `uncaughtException` 或 `unhandledRejection`，`message` 是错误的消息，错误在 `error` 中；抛出的不是 Error 时，`message` 是抛出的值。它只观察，不改变退出行为：之后 Node.js 照常把错误栈以文本写到标准错误，进程以退出码 1 结束，同一个错误因此输出两份。`main.ts` 中的 `await bootstrap()` 失败（如端口被占用）也这样记录，`origin` 为 `unhandledRejection`。监听在 `main.ts` 自己的代码开始执行时注册，它导入的模块在加载时抛出的错误发生在这之前，没有这条日志，只有 Node.js 的文本错误栈。
+- 未捕获的异常与未处理的 Promise 拒绝使进程退出前，`main.ts` 与 `cli.ts` 用 `logUncaughtErrors()` 监听的 `uncaughtExceptionMonitor` 先记一条 `fatal` 日志：`context` 为 `Process`，`params.origin` 为 `uncaughtException` 或 `unhandledRejection`，`message` 是错误的消息，错误在 `error` 中；抛出的不是 Error 时，`message` 是抛出的值。它只观察，不改变退出行为：之后 Node.js 照常把错误栈以文本写到标准错误，以退出码 1 结束进程，不等仍打开的连接与定时器；同一个错误因此输出两份。入口顶层的 `await` 失败也这样记录，`origin` 为 `unhandledRejection`，如 `main.ts` 中的 `await bootstrap()` 因端口被占用而失败、`cli.ts` 中的命令抛出错误。监听在入口自己的代码开始执行时注册，入口导入的模块在加载时抛出的错误发生在这之前，没有这条日志，只有 Node.js 的文本错误栈。
 - `pnpm dev` 把应用的标准输出与标准错误一起交给 pino-pretty，按 `.pino-prettyrc.json` 显示为 `[时间] 级别: [context] message`，其余字段缩进列在下面，`pid` 与请求头不显示；不是 JSON 的行（如 Node.js 的错误栈）原样输出。`pnpm start` 不格式化，日志是原始的 JSON。格式化放在开发脚本的管道里，不按环境给 pino 配置 transport，应用在任何环境下的输出都相同。
 
 ### 数据库
@@ -244,16 +245,16 @@ test/                   请求测试
 - 一次执行的全部待执行迁移在同一个事务中，其中一个失败时全部回滚。因此：
   - `CREATE INDEX CONCURRENTLY` 等不能在事务中执行的语句不写进迁移，在发布流程之外单独执行。
   - 给已有的枚举加值（`ALTER TYPE … ADD VALUE`）与使用新值分两次发布：新值要等事务提交后才能使用，同一批迁移中使用它，迁移失败，报 `unsafe use of new value`。枚举在同一批迁移中新建时不报错，所以从空库建起的测试数据库发现不了这个问题。
-- 迁移有两个入口，都调用 `src/database/migrations.ts` 的 `runMigrations()`：
+- 迁移在两处执行，都调用 `src/database/migrations.ts` 的 `runMigrations()`：
   - 应用启动时，`createDrizzleOptions()` 先执行尚未执行的迁移，再交给模块创建连接池。迁移失败时应用启动失败；迁移期间不监听端口。
-  - `dist/migrate.mjs`（`pnpm db:migrate`）只执行迁移，供发布流程在新版本启动之前单独运行，日志与应用的启动日志一样是 JSON，失败时退出码为 1。
+  - `migrate` 命令（`pnpm cli migrate`，容器中 `node dist/cli.mjs migrate`）只执行迁移，供发布流程在新版本启动之前单独运行，只要求连接数据库的环境变量；日志与失败时的退出码见[命令](#命令)。
 
   两者都先在一条专用连接上取 PostgreSQL 的会话级咨询锁，再执行迁移：Drizzle 的迁移器自己不加锁，同时开始的两次迁移会各自执行同一批迁移。有了锁，同一数据库上同时启动的多个实例依次迁移，后执行的发现没有待执行的迁移。锁被占用时一直等待，日志「另一个进程正在迁移，等待它结束」；迁移结束或进程退出时锁随连接释放。持锁的进程卡住（如停止响应或网络中断）时，服务器在连接空闲 60 秒后终止会话，锁随之释放：迁移事务中按空闲事务的时限；迁移器在事务之前建表、读取已执行的迁移，以及提交之后到关闭连接之前，连接在事务外，按迁移连接上设置的 PostgreSQL `idle_session_timeout`。NestJS 文档同样在 `forRootAsync()` 的工厂中迁移，并提醒多个实例同时启动的问题，这里用咨询锁解决。
 
   咨询锁绑定在数据库会话上，迁移要直连数据库，或经会话级的连接池（如 PgBouncer 的 `pool_mode = session`）。经 PgBouncer 的事务级连接池时，加锁与之后的语句可能落在不同的服务器连接上，锁不起作用，锁也可能留在别的连接上不释放。
 
-- 迁移目录 `drizzle/` 按当前工作目录解析：在项目根目录运行两个入口，部署时让 `drizzle/` 位于工作目录下。
-- 启动时迁移的代价：数据库不可用时应用启动失败；应用的数据库账号要有执行迁移的权限；迁移耗时较长时，`startupProbe` 要留够时间，或者在发布流程中先运行 `dist/migrate.mjs`。
+- 迁移目录 `drizzle/` 按当前工作目录解析：在项目根目录运行应用与命令，部署时让 `drizzle/` 位于工作目录下。
+- 启动时迁移的代价：数据库不可用时应用启动失败；应用的数据库账号要有执行迁移的权限；迁移耗时较长时，`startupProbe` 要留够时间，或者在发布流程中先运行 `migrate` 命令。
 - `/readyz` 检查数据库：`select 1` 在 1 秒内返回为通过，否则返回 503，响应体的 `error.database` 说明原因。1 秒的时限同时设在查询上（驱动的 `timeout`）：到时驱动向服务器发取消请求，服务器上的查询随之停止，连接回到连接池继续使用。网络中断时取消请求也到不了服务器，5 秒后驱动关闭这条连接，卡住的连接不会再被取用。建立新连接失败时（如数据库拒绝连接、网络中断），连接池在后台重试，间隔从 50 毫秒起逐次翻倍，最长 2 秒；重新连上之前的检查返回 503。连接池的连接都被占用时，检查排队等待空闲连接，1 秒后返回 503，排队最多 30 秒。
 
 ### 登录与令牌
@@ -295,17 +296,22 @@ test/                   请求测试
     - 两个修改密码的请求都通过了校验：后写入的新密码生效，先写入的请求返回的令牌不能通过认证。
     - 调高哈希参数后用户第一次登录，按新参数重新计算哈希期间密码被修改：重新计算的旧密码哈希覆盖新密码，修改密码返回成功，之后旧密码能登录、新密码不能。
     - 后两种不处理：另一次写入要恰好落在校验与写入之间，这段时间约是两次计算哈希，正常使用碰不到。以校验时读到的值为写入条件或用事务都只防这个窗口，却要在仓库、服务与调用处多出参数与分支。Nest 文档要求写成一条带条件语句的是只能生效一次的操作：「Whatever decides that something works only once is one conditional statement, never a read followed by a write.」刷新令牌由 `AuthStore` 这样写，写密码不在此列。
-  - 新加使已签发的令牌失效的写入（如重置密码）时，在同一条语句中递增 `session_version`，不另行吊销刷新令牌；要给发出请求的设备签发新令牌时，用写入后读出的用户调用 `AuthService` 签发的方法。
-- 设置的密码（修改密码时的新密码、`pnpm hash-password` 输入的密码）按 NFKC 规范化后为 10 到 128 位，只能由英文字母、数字与英文符号组成，不含空格，大写字母、小写字母、数字与符号都要有。修改密码时，新密码还不能与当前密码相同。登录只做 NFKC 规范化，限 1 到 128 位，不检查规则。规则写在 `src/modules/auth/auth.schemas.ts` 的 `newPasswordSchema`，与当前密码的比较在 `changePasswordSchema`。
+  - 新加使已签发的令牌失效的写入时，同修改密码与重置密码，在同一条语句中递增 `session_version`，不另行吊销刷新令牌；要给发出请求的设备签发新令牌时，用写入后读出的用户调用 `AuthService` 签发的方法。
+- 设置的密码（修改密码时的新密码、`hash-password` 命令输入的密码、重置密码时随机生成的密码）按 NFKC 规范化后为 10 到 128 位，只能由英文字母、数字与英文符号组成，不含空格，大写字母、小写字母、数字与符号都要有。修改密码时，新密码还不能与当前密码相同。登录只做 NFKC 规范化，限 1 到 128 位，不检查规则。规则写在 `src/modules/auth/auth.schemas.ts` 的 `newPasswordSchema`，与当前密码的比较在 `changePasswordSchema`。
   - 四类字符用于满足网络安全等级保护对身份鉴别信息复杂度的要求，见 GB/T 22239-2019《信息安全技术 网络安全等级保护基本要求》安全计算环境中的身份鉴别；标准不规定字符种类，四类字符是这里的取法。Nest 文档的示例只限长度（12 到 128 位）；NIST SP 800-63B-4 的 [Password Verifiers](https://pages.nist.gov/800-63-4/sp800-63b.html#passwordver) 要求单因素认证的密码至少 15 位，禁止组合规则。这里与二者不同。
   - 代价：用户常以可预测的方式满足组合规则，如 `Password1!`，强度的提升小于预期；不能用含空格的短语或中文作密码。
 - 初始管理员：应用启动、迁移完成后，没有用户名为 `admin` 的用户时创建它（`InitialAdminService`），密码哈希取自 `ADMIN_PASSWORD_HASH`，登录后不必修改密码。
   - 环境变量中只放哈希，不放密码：Secret、进程的环境变量与 `.env` 中留下的是与数据库中相同的哈希，拿到它不能直接登录。
-  - 生成：构建后运行 `pnpm hash-password`，在终端中输入两次密码，输入时不回显，密码要符合上文设置密码的规则。标准输出只有哈希，提示写到标准错误。在容器中运行 `node dist/hash-password.mjs`，`docker run` 与 `kubectl exec` 要加 `-it`，标准输入不是终端时命令失败。哈希中有 `$`，写进 `.env` 或 shell 命令时用单引号括起来。
+  - 生成：构建后运行 `pnpm cli hash-password`，在终端中输入两次密码，输入时不回显，密码要符合上文设置密码的规则。标准输出只有哈希，提示写到标准错误。在容器中运行 `node dist/cli.mjs hash-password`，`docker run` 与 `kubectl exec` 要加 `-it`，标准输入不是终端时命令失败；加了 `-t`，提示与哈希合成一路输出，从终端复制最后一行。要在脚本中只取哈希，在本地用同一版本运行 `pnpm cli hash-password`，哈希的参数同样取自 `passwordHasherOptions`。哈希中有 `$`，写进 `.env` 或 shell 命令时用单引号括起来。
   - `.env.example` 中是开发用的密码 `Dev-Admin-1` 的哈希，复制为 `.env` 后以 `admin` 与这个密码登录。部署时用来自 Secret 的值。
-  - 没有管理员时，`ADMIN_PASSWORD_HASH` 没有设置、不是密码哈希（如误填了明文），或不是按当前参数计算的（如认证库升级后改了默认参数），应用启动失败。参数取自 `src/modules/auth/auth.config.ts` 的 `passwordHasherOptions`，应用与 `pnpm hash-password` 共用。
+  - 没有管理员时，`ADMIN_PASSWORD_HASH` 没有设置、不是密码哈希（如误填了明文），或不是按当前参数计算的（如认证库升级后改了默认参数），应用启动失败。参数取自 `src/modules/auth/auth.config.ts` 的 `passwordHasherOptions`，应用与 `hash-password` 命令共用。
   - `admin` 已存在时什么也不做：重启不重置它的密码，也不读 `ADMIN_PASSWORD_HASH`：没有设置，或值不是按当前参数计算的密码哈希，也能启动；设为空字符串时与其他变量一样，校验环境变量时报「不能为空」。多个实例同时启动时只有一个创建成功，也只有它记日志。
-- 须先修改密码：`users.password_change_required` 为真时，全局守卫 `PasswordChangeGuard` 以 403 拒绝这个用户的请求（以下几个路由除外），响应体的 `errorCode` 为 `password_change_required`。`/api/me` 与修改密码标注了 `@AllowBeforePasswordChange()`，三个令牌接口是 `@Public()` 的路由，没有当前用户，都不受限。修改密码后标记清除。客户端登录后按 `/api/me` 返回的 `passwordChangeRequired` 转到修改密码的界面；新加的、这类用户也要能用的路由在处理方法上标注 `@AllowBeforePasswordChange()`。它只能标在方法上，标在控制器上时编译报错：同一控制器中以后新加的路由默认仍受限。
+- 重置管理员密码：忘记 `admin` 的密码时，运行 `pnpm cli reset-admin-password`，在容器中运行 `node dist/cli.mjs reset-admin-password`。
+  - 新密码随机生成，是 24 位英文字母、数字、`-` 与 `_`，符合上文设置密码的规则。标准输出只有这一行，日志写到标准错误。新密码留在终端的输出中，登录并修改密码后失效。
+  - 在自己的终端中运行，如 `kubectl exec <pod> -- node dist/cli.mjs reset-admin-password`。命令不读输入，不用加 `-it`；加 `-t` 分配终端时，容器中的标准输出与标准错误合成一路，新密码与日志混在一起。不以 Kubernetes 的 Job 等收集标准输出的方式运行：新密码会进入日志，能读日志的人可以抢先以它登录、改掉密码。
+  - 新密码的哈希与递增的会话版本在同一条语句中写入，同修改密码，`admin` 此前签发的令牌全部失效；同时标记须先修改密码，见下一条。
+  - 命令创建与应用相同的 Nest 应用，要求应用的全部环境变量，见[命令](#命令)。只重置 `admin`，不能指定用户：模板没有用户管理。业务在 `CredentialsService.resetPassword()`，按用户名重置。
+- 须先修改密码：`users.password_change_required` 为真时（重置密码后），全局守卫 `PasswordChangeGuard` 以 403 拒绝这个用户的请求（以下几个路由除外），响应体的 `errorCode` 为 `password_change_required`。`/api/me` 与修改密码标注了 `@AllowBeforePasswordChange()`，三个令牌接口是 `@Public()` 的路由，没有当前用户，都不受限。修改密码后标记清除。客户端登录后按 `/api/me` 返回的 `passwordChangeRequired` 转到修改密码的界面；新加的、这类用户也要能用的路由在处理方法上标注 `@AllowBeforePasswordChange()`。它只能标在方法上，标在控制器上时编译报错：同一控制器中以后新加的路由默认仍受限。
 - 与 Nest 文档示例的不同：
   - 比较会话版本：示例的访问令牌在修改密码后仍然有效，直到过期，最长 15 分钟；这里比较令牌中的会话版本，修改密码后立即失效。`validate()` 本就每个请求读一次用户，比较不增加查询；刷新令牌时多一次按主键的查询。示例由控制器直接调用 `TokenService` 签发与刷新；这里都经 `AuthService`，刷新时在传给 `TokenService.refresh()` 的 `claims` 函数中比较，写法同文档切换工作区的示例。
   - 修改密码不吊销刷新令牌：文档的「Production checklist」要求修改密码后结束其他会话与刷新令牌（`TokenService.revokeAll()`），理由是「Whoever knew the old password may still be signed in.」这里由会话版本做到，此前签发的令牌族刷新时被拒绝，吊销与它重复，不另做。使已签发的令牌失效只用这一种机制，同 Django 的 [Session invalidation on password change](https://docs.djangoproject.com/en/stable/topics/auth/default/#session-invalidation-on-password-change)：会话中存密码哈希的 HMAC，每个请求比较，「This allows a user to log out all of their sessions by changing their password.」
@@ -361,6 +367,33 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 | 枚举               | 不把枚举用作注入类型                                    | 不报错，元数据是枚举对象本身，而不是 `String` 或 `Number`                                            | 没有自动检查                               |
 
 不要开启 oxlint 的 `typescript/consistent-type-imports`：它的自动修复会把注入用的类改成 `import type`，违反第一条。
+
+### 命令
+
+- 管理命令都经命令入口 `src/cli.ts`（构建为 `dist/cli.mjs`）运行：`pnpm cli <命令>`，在容器中运行 `node dist/cli.mjs <命令>`。`pnpm cli --help` 列出全部命令，`pnpm cli help <命令>` 显示一个命令的帮助。`main.ts` 只启动应用。
+
+  | 命令                   | 作用                                                                                       | 启动什么、校验哪些环境变量                                                      |
+  | ---------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+  | `migrate`              | 执行尚未执行的迁移，见[数据库](#数据库)                                                    | 不创建 Nest 应用，只连数据库，只校验连接数据库的变量（`validateDatabaseEnv()`） |
+  | `hash-password`        | 在终端中输入初始管理员的密码，输出 `ADMIN_PASSWORD_HASH` 的值，见[登录与令牌](#登录与令牌) | 不创建 Nest 应用，不连数据库，不校验环境变量                                    |
+  | `reset-admin-password` | 重置 `admin` 的密码，输出随机生成的新密码，见[登录与令牌](#登录与令牌)                     | 创建与应用相同的 Nest 应用，校验应用的全部环境变量                              |
+
+- 命令的结果写到标准输出，如哈希与新密码；日志是 JSON，字段与级别同应用的日志，都写到标准错误。部署脚本与 Kubernetes 的 Job 按退出码判断成败：
+  - 命令抛出错误时同应用启动失败：`cli.ts` 不捕获它，由 `logUncaughtErrors()` 记一条 `fatal` 日志，再由 Node.js 把错误栈以文本写到标准错误，以退出码 1 结束进程，见[日志](#日志)。命令中也不要捕获后只设退出码：那样进程要等打开的连接都关闭才退出，而创建 Nest 应用时生命周期钩子出错（如库中没有管理员，又没设 `ADMIN_PASSWORD_HASH`），Nest 不返回应用，已打开的数据库连接无从关闭，要等连接池的空闲时限（60 秒）。`hash-password` 在取消等预期的情况下只设退出码，这时没有打开的连接。
+  - 创建 Nest 应用时，创建模块与 provider 出错（如环境变量无效、连不上数据库），同应用启动失败，Nest 记下 `error` 日志后以退出码 1 结束。
+  - 命令名或选项写错时，commander 把报错以英文文本写到标准错误，退出码为 1。
+- 加命令：
+  - 在 `src/commands/` 中写一个返回 commander 的 `Command` 的函数，文件名为 `<命令>.command.ts`，在 `cli.ts` 中用 `addCommand()` 注册，同 commander 文档中的 `.addCommand(build.makeBuildCommand())`。命令说明用中文。
+  - 要用应用的服务时，在 `src/commands/application-context.ts` 的 `withApplicationContext()` 的回调中用 `app.get()` 取，同 Nest 文档的 [Standalone applications](https://docs.nestjs.com/standalone-applications)。它与 `main.ts` 用同一个根模块与环境变量校验：只校验命令用到的变量时，缺 `JWT_SECRET` 等变量也能通过校验，到用它的 provider 才失败。创建时与应用启动一样执行迁移、检查初始管理员，只是不监听端口；`app.get()` 取得的服务直接调用，不经过中间件、守卫、管道与拦截器。业务写在服务中，命令只处理参数与输出，同控制器。
+  - 不用应用的服务时，不创建 Nest 应用，只校验命令自己读的环境变量，如 `migrate`。
+  - `src/commands` 与 `main.ts`、`cli.ts` 一样在最上层，导入根模块与各模块的服务；其他目录不导入它。
+- 帮助中 commander 自带的文字是英文，如 `Usage:`、`Options:` 与 `display help for command`，不改成中文：commander 没有本地化的设置，汉化只能对照它内部的英文原文逐条替换。标题在 `configureHelp()` 的 `styleTitle()` 中替换，帮助选项与 `help` 命令的说明在每个命令上设置（`helpOption()`、`helpCommand()`，或用 `copyInheritedSettings()` 从程序复制）；升级 commander 后原文一变，替换就不再生效，也不报错。报错（如 `error: unknown command`）由代码拼出英文，只能经 `configureOutput()` 整条改写，汉化了帮助，报错仍是英文。
+- 不用 Nest 文档推荐的 nest-commander。文档的[从 Django 迁移](https://docs.nestjs.com/migrating/django)一章：「For commands with arguments, options and help text, as `BaseCommand` gives, use nest-commander」。不用的理由：
+  - 它运行任何命令都先启动整个根模块，不连数据库的 `hash-password` 与不要求应用全部环境变量的 `migrate` 不能放进同一个入口。
+  - 默认行为要改：它关闭 Nest 的日志；命令抛出错误时只把错误消息写到标准错误，进程仍以 0 退出，部署脚本看不出命令失败。
+  - 它是第三方包，文档说明「`nest-commander` is a third-party package and is not managed by the NestJS core team」。
+
+  这里直接用它底层的 commander，Nest 自己的命令行工具 `@nestjs/cli` 也用它；加上 Nest 文档的独立应用，命令、参数、选项与帮助都有。
 
 ## 测试
 

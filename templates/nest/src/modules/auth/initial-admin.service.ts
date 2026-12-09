@@ -36,13 +36,13 @@ export class InitialAdminService implements OnApplicationBootstrap {
     const passwordHash = this.config.get("ADMIN_PASSWORD_HASH", { infer: true });
     if (passwordHash === undefined) {
       throw new Error(
-        `没有管理员 ${ADMIN_USERNAME}，须设置 ADMIN_PASSWORD_HASH，用 pnpm hash-password 生成`,
+        `没有管理员 ${ADMIN_USERNAME}，须设置 ADMIN_PASSWORD_HASH，用 pnpm cli hash-password 生成`,
       );
     }
     // 不是密码哈希时 needsRehash() 也为真：误填明文时启动失败，不会创建一个谁也登不上的管理员。
     if (this.passwordHasher.needsRehash(passwordHash)) {
       throw new Error(
-        "ADMIN_PASSWORD_HASH 不是按当前参数计算的密码哈希，用 pnpm hash-password 生成",
+        "ADMIN_PASSWORD_HASH 不是按当前参数计算的密码哈希，用 pnpm cli hash-password 生成",
       );
     }
     const admin = await this.usersService.create({

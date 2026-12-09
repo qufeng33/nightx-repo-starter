@@ -12,7 +12,7 @@ import { ClsModule, ClsService } from "nestjs-cls";
 import { LoggerModule } from "nestjs-pino";
 
 import { AllExceptionsFilter } from "./core/http/all-exceptions.filter.ts";
-import { createLoggerParams } from "./core/logging/logging.config.ts";
+import { createLoggerOptions } from "./core/logging/logging.config.ts";
 import { createDrizzleOptions } from "./database/database.config.ts";
 import { createAuthenticationOptions } from "./modules/auth/auth.config.ts";
 import { AuthModule } from "./modules/auth/auth.module.ts";
@@ -27,7 +27,7 @@ import { HealthModule } from "./modules/health/health.module.ts";
     LoggerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService, ClsService],
-      useFactory: createLoggerParams,
+      useFactory: createLoggerOptions,
     }),
     // 工厂先执行尚未执行的迁移，应用创建完成之前数据库已是最新。
     DrizzleModule.forRootAsync({
@@ -60,7 +60,7 @@ import { HealthModule } from "./modules/health/health.module.ts";
 })
 export class AppModule {
   /**
-   * 带上配置的根模块。`options` 交给 `ConfigModule.forRoot()`：`main.ts` 传入读取并校验进程环境变量的选项，
+   * 带上配置的根模块。`options` 交给 `ConfigModule.forRoot()`：应用与命令传入 `processEnvConfig`，校验进程的环境变量；
    * 测试传入各测试文件的配置，不读写 `process.env`。
    */
   static forRoot(options: ConfigModuleOptions): DynamicModule {
