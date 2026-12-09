@@ -1,8 +1,16 @@
 import { defineConfig } from "vite-plus";
 
+// src/ 不能导入 test/，见 lint 的 overrides 中 src/** 一组。src/ 下按目录限制导入的几组都列上它：同一条规则在后面
+// 一组中的选项替换前面一组的，不合并。
+const noTestImports = { regex: "^#test/", message: "src/ 不能导入 test/" };
+
 // 格式化、lint、类型检查、测试与打包配置。pnpm check 运行 vp check，按这份配置检查整个项目。
 export default defineConfig({
-  fmt: { sortImports: true },
+  fmt: {
+    sortImports: true,
+    // drizzle-kit 生成的迁移与快照原样提交，不格式化。
+    ignorePatterns: ["drizzle/"],
+  },
   lint: {
     // 写了 plugins 就替换默认的插件，所以列上默认的 unicorn、typescript、oxc，再加 import。
     plugins: ["unicorn", "typescript", "oxc", "import"],
@@ -23,8 +31,8 @@ export default defineConfig({
         "always",
         { ignorePackages: true, checkTypeImports: true, js: "never" },
       ],
-      // 导入上级目录中的文件用 package.json 的 imports 映射到 src/ 的 #/，不写 ../：路径与导入它的文件在哪里无关，
-      // 下面按目录限制依赖方向的规则也只需匹配 #/ 开头的路径。
+      // 导入上级目录中的文件用 package.json 的 imports 映射到 src/ 的 #/、映射到 test/ 的 #test/，不写 ../：路径与导入它
+      // 的文件在哪里无关，下面按目录限制导入的规则也只需匹配这两种开头的路径。
       "import/no-relative-parent-imports": "error",
       // 以下是 ESLint 与 import 插件的 recommended、typescript-eslint 8.74.0 的 strict-type-checked 与 stylistic-type-checked
       // 中不属于正确性类的规则，正确性类的已由 categories 开启。不开 oxlint 中属于 nursery 类的规则：它们不受语义化版本约束。
@@ -137,6 +145,13 @@ export default defineConfig({
     },
     overrides: [
       {
+        // test/ 导入 src/，反过来不行。应用代码导入 test/ 中的文件时，打包把它与它导入的开发依赖（如 @nestjs/testing、
+        // testcontainers）打进 dist/，测试专用的设置（如降低了成本的密码哈希器）用在生产中，类型检查与打包都不报错。
+        // 同下面两组一样也作用于 src/ 中的单元测试。这一组要在下面两组之前，否则它的选项替换它们的。
+        files: ["src/**"],
+        rules: { "no-restricted-imports": ["error", { patterns: [noTestImports] }] },
+      },
+      {
         // 依赖方向是 modules → database → core，反过来导入就形成双向依赖。core 放横切的基础设施，供 database 与
         // modules 使用。
         files: ["src/core/**"],
@@ -147,6 +162,7 @@ export default defineConfig({
               patterns: [
                 { regex: "^#/modules/", message: "src/core 不能导入 src/modules" },
                 { regex: "^#/database/", message: "src/core 不能导入 src/database" },
+                noTestImports,
               ],
             },
           ],
@@ -159,7 +175,10 @@ export default defineConfig({
           "no-restricted-imports": [
             "error",
             {
-              patterns: [{ regex: "^#/modules/", message: "src/database 不能导入 src/modules" }],
+              patterns: [
+                { regex: "^#/modules/", message: "src/database 不能导入 src/modules" },
+                noTestImports,
+              ],
             },
           ],
         },
@@ -258,8 +277,8 @@ export default defineConfig({
     ],
   },
   pack: {
-    // 应用与迁移两个入口，构建为 dist/main.mjs 与 dist/migrate.mjs。
-    entry: ["src/main.ts", "src/migrate.ts"],
+    // 应用、迁移与计算密码哈希三个入口，构建为 dist/main.mjs、dist/migrate.mjs 与 dist/hash-password.mjs。
+    entry: ["src/main.ts", "src/migrate.ts", "src/hash-password.ts"],
     sourcemap: true,
   },
 });

@@ -9,8 +9,8 @@ import {
 } from "drizzle-orm/postgres";
 import { inject } from "vite-plus/test";
 
-import { validateEnv } from "#/core/config/env.validation.ts";
-import { type DatabaseEnvironment, connectionConfig } from "#/database/database.config.ts";
+import { type DatabaseEnvironment, validateDatabaseEnv } from "#/core/config/env.validation.ts";
+import { connectionConfig } from "#/database/database.config.ts";
 
 /** 连接一个数据库的环境变量，值与进程的环境变量一样是字符串。 */
 export type DatabaseVariables = Record<keyof DatabaseEnvironment, string>;
@@ -159,9 +159,9 @@ export async function checkResetScope(
   }
 }
 
-/** 连接 `database` 的驱动参数，与应用一样经 `validateEnv()` 与 `connectionConfig()` 得到。 */
+/** 连接 `database` 的驱动参数，与迁移入口一样经 `validateDatabaseEnv()` 与 `connectionConfig()` 得到。 */
 export function clientConfig(database: DatabaseVariables): ConnectConfig {
-  return connectionConfig(validateEnv(database));
+  return connectionConfig(validateDatabaseEnv(database));
 }
 
 /** 打开一条连到 `database` 的连接。用完调用 `end()`。 */

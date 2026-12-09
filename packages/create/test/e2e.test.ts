@@ -3,9 +3,11 @@
 // 命令；nest 项目还要连接 testcontainers 启动的 PostgreSQL，运行构建产物的迁移入口与应用、发送请求。其余用例直接用 node
 // 运行解包后的入口，验证参数、环境与目标目录各种情况下的退出码、输出和目录的最终状态。
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { parseEnv } from "node:util";
 
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { getContainerRuntimeClient } from "testcontainers";
@@ -172,7 +174,10 @@ const expectSameAsTemplate = vi.defineHelper(expectTemplateFiles);
  * 按 package.json 中脚本的参数直接用 node 运行构建产物。经 pnpm 运行时，SIGTERM 发给的是 pnpm，
  * 应用能否收到信号、以什么退出码结束都由 pnpm 决定。
  */
-function scriptArgs(projectDir: string, script: "start" | "db:migrate"): string[] {
+function scriptArgs(
+  projectDir: string,
+  script: "start" | "db:migrate" | "hash-password",
+): string[] {
   const { scripts } = JSON.parse(
     fs.readFileSync(path.join(projectDir, "package.json"), "utf8"),
   ) as {
@@ -274,18 +279,37 @@ function stderrLogs(result: RunResult): Record<string, unknown>[] {
 }
 
 /**
- * nest 项目构建之后，先做不需要数据库的检查：配置无效时启动失败，报错用 zod 的中文消息；数据库连不上时，迁移
- * 入口与应用都以退出码 1 结束；从启动到失败，日志都是 JSON。没有 Docker 时到此为止。
+ * nest 项目构建之后，先做不需要数据库的检查：计算密码哈希的入口在标准输入不是终端时说明原因，以退出码 1 结束；
+ * 配置无效时启动失败，报错用 zod 的中文消息；数据库连不上时，迁移入口与应用都以退出码 1 结束；从启动到失败，日志
+ * 都是 JSON。没有 Docker 时到此为止。
  *
  * 之后用 testcontainers 启动 PostgreSQL：迁移入口在空库上执行迁移，日志是 JSON。正常启动时应用在另一个空库上
- * 执行迁移；探针与 /api 下的请求按约定响应、记录请求日志；同一端口上再启动的实例记下 fatal 日志后以退出码 1
- * 结束；收到 SIGTERM 后先等待，期间照常处理请求，再以同一个信号退出，标准输出全程是 JSON。
+ * 执行迁移；探针与 /api 下的请求按约定响应、记录请求日志；以开发用的管理员登录，访问令牌能通过认证；同一端口上
+ * 再启动的实例记下 fatal 日志后以退出码 1 结束；收到 SIGTERM 后先等待，期间照常处理请求，再以同一个信号退出，
+ * 标准输出全程是 JSON。
  *
  * 进程只带用例给出的环境变量，调用方的 `NODE_OPTIONS` 等变量影响不到它。
  */
 async function verifyNestApp(projectDir: string): Promise<void> {
   const args = scriptArgs(projectDir, "start");
   const migrateArgs = scriptArgs(projectDir, "db:migrate");
+  // 应用要求 JWT_SECRET，随机生成。空库中没有管理员时，启动还要读 ADMIN_PASSWORD_HASH，用 .env.example 中开发用的值，
+  // 同时检查它是按应用当前的参数计算的：不是时应用启动失败。校验环境变量时就失败的那次启动不带它们，应用的其他启动
+  // 都带上；迁移入口不读它们。
+  const { ADMIN_PASSWORD_HASH } = parseEnv(
+    fs.readFileSync(path.join(projectDir, ".env.example"), "utf8"),
+  );
+  const appEnv = { JWT_SECRET: randomBytes(32).toString("base64"), ADMIN_PASSWORD_HASH };
+
+  // spawnSync 没有给子进程输入，标准输入不是终端：入口不提示输入，说明原因后退出，标准输出没有哈希。构建漏了这个入口、
+  // 打包后无法运行，或去掉了终端检查（提示等到输入结束，进程以 13 退出）时失败。
+  const hashPassword = run(process.execPath, scriptArgs(projectDir, "hash-password"), {
+    cwd: projectDir,
+    env: {},
+  });
+  expect(hashPassword.status, hashPassword.output).toBe(1);
+  expect(hashPassword.stdout).toBe("");
+  expect(hashPassword.stderr).toContain("要在终端中运行");
 
   // LOG_LEVEL 不能设为 fatal，值无效时启动日志器按默认的 log 输出；NEST_LOG_LEVEL 不起作用。
   // 两个都设成 fatal 时，启动日志与配置错误照样输出。
@@ -323,7 +347,7 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   expect(stderrLogs(failedMigration), failedMigration.output).toContainEqual(refused);
   const failedStart = run(process.execPath, args, {
     cwd: projectDir,
-    env: { PORT: "0", ...unreachable },
+    env: { PORT: "0", ...unreachable, ...appEnv },
   });
   expect(failedStart.status, failedStart.output).toBe(1);
   expect(stderrLogs(failedStart), failedStart.output).toContainEqual(refused);
@@ -362,7 +386,7 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   // PORT=0 由系统分配端口，实际端口取自启动日志。
   const app = spawn(process.execPath, args, {
     cwd: projectDir,
-    env: { PORT: "0", ...database("app") },
+    env: { PORT: "0", ...database("app"), ...appEnv },
   });
   let exit: { code: number | null; signal: NodeJS.Signals | null } | Error | undefined;
   const closed = new Promise<void>((resolve) => {
@@ -419,20 +443,20 @@ async function verifyNestApp(projectDir: string): Promise<void> {
     const started = logs().find((log) => String(log.message).startsWith("已启动："));
     return started && new URL(String(started.message).slice("已启动：".length)).port;
   });
-  const get = (url: string) =>
-    fetch(`http://127.0.0.1:${port}${url}`, { signal: AbortSignal.timeout(5000) });
+  const request = (url: string, init?: RequestInit) =>
+    fetch(`http://127.0.0.1:${port}${url}`, { ...init, signal: AbortSignal.timeout(5000) });
 
-  const livez = await get("/livez");
+  const livez = await request("/livez");
   expect(livez.status).toBe(200);
   await livez.body?.cancel();
   // 应用创建完成之前已执行迁移。
-  const ready = await get("/readyz");
+  const ready = await request("/readyz");
   expect(ready.status).toBe(200);
   expect(await ready.json()).toMatchObject({ info: { database: { status: "up" } } });
   expect(await migrated(container, "app")).toBe(true);
 
   // 探针不记请求日志，用 /api 下不存在的路径检查追踪 id 与请求日志。日志在响应结束后写出。
-  const missing = await get("/api/missing");
+  const missing = await request("/api/missing");
   expect(missing.status).toBe(404);
   await missing.body?.cancel();
   const traceId = missing.headers.get("x-trace-id");
@@ -442,11 +466,24 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   );
   expect(logged).toMatchObject({ req: { url: "/api/missing" }, res: { statusCode: 404 } });
 
+  // 启动时创建了管理员：以 README 所说的开发用密码登录，再用访问令牌读当前用户。.env.example 中的哈希不是这个密码的，
+  // 或构建产物中认证的接线有误时失败。
+  const token = await request("/api/auth/token", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "admin", password: "Dev-Admin-1" }),
+  });
+  expect(token.status).toBe(200);
+  const { accessToken } = (await token.json()) as { accessToken: string };
+  const me = await request("/api/me", { headers: { authorization: `Bearer ${accessToken}` } });
+  expect(me.status).toBe(200);
+  expect(await me.json()).toMatchObject({ username: "admin", passwordChangeRequired: false });
+
   // 再启动一个实例监听同一端口：listen() 失败使顶层的 await bootstrap() 拒绝，以 unhandledRejection 上报，
   // 进程退出前记一条 fatal 日志。监听改成会接管错误的 uncaughtException 时，进程不再以 1 退出。
   const occupied = run(process.execPath, args, {
     cwd: projectDir,
-    env: { PORT: port, ...database("app") },
+    env: { PORT: port, ...database("app"), ...appEnv },
   });
   expect(occupied.status, occupied.output).toBe(1);
   const fatal = jsonLines(occupied.stdout).find((log) => log.level === "fatal");
@@ -461,13 +498,13 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   // 关闭前的等待期间，就绪探针返回 503，其他请求照常处理。没有注册关闭钩子时进程收到信号立即退出，等不到 503。
   app.kill("SIGTERM");
   const readyz = await until("就绪探针没有返回 503", async () => {
-    const response = await get("/readyz").catch(() => undefined);
+    const response = await request("/readyz").catch(() => undefined);
     if (response?.status === 503) return response;
     await response?.body?.cancel();
     return undefined;
   });
   expect(await readyz.json()).toMatchObject({ status: "shutting_down" });
-  const during = await get("/api/missing");
+  const during = await request("/api/missing");
   expect(during.status).toBe(404);
   expect(during.headers.get("x-trace-id")).toMatch(TRACE_ID);
   await during.body?.cancel();

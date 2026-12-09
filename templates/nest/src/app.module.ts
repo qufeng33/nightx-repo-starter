@@ -1,6 +1,12 @@
-import { type DynamicModule, Module, StandardSchemaValidationPipe } from "@nestjs/common";
+import { AuthenticationGuard, AuthenticationModule } from "@nestjs/authentication";
+import {
+  type DynamicModule,
+  Module,
+  StandardSchemaSerializerInterceptor,
+  StandardSchemaValidationPipe,
+} from "@nestjs/common";
 import { ConfigModule, type ConfigModuleOptions, ConfigService } from "@nestjs/config";
-import { APP_FILTER, APP_PIPE } from "@nestjs/core";
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core";
 import { DrizzleModule } from "@nestjs/drizzle";
 import { ClsModule, ClsService } from "nestjs-cls";
 import { LoggerModule } from "nestjs-pino";
@@ -8,6 +14,9 @@ import { LoggerModule } from "nestjs-pino";
 import { AllExceptionsFilter } from "./core/http/all-exceptions.filter.ts";
 import { createLoggerParams } from "./core/logging/logging.config.ts";
 import { createDrizzleOptions } from "./database/database.config.ts";
+import { createAuthenticationOptions } from "./modules/auth/auth.config.ts";
+import { AuthModule } from "./modules/auth/auth.module.ts";
+import { PasswordChangeGuard } from "./modules/auth/password-change.guard.ts";
 import { HealthModule } from "./modules/health/health.module.ts";
 
 @Module({
@@ -26,12 +35,26 @@ import { HealthModule } from "./modules/health/health.module.ts";
       inject: [ConfigService],
       useFactory: createDrizzleOptions,
     }),
+    // 认证守卫由下面的 providers 注册（globalGuard: false），与其他全局守卫排定先后。
+    AuthenticationModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: createAuthenticationOptions,
+      globalGuard: false,
+    }),
+    AuthModule,
     HealthModule,
   ],
   // 全局的守卫、管道、拦截器与过滤器都注册在这里，同一类按在数组中的先后启用，见 README 的「应用的组装」。
   providers: [
+    // 每个路由默认要求登录，见 README 的「登录与令牌」。
+    { provide: APP_GUARD, useExisting: AuthenticationGuard },
+    // 读取认证守卫设置的当前用户，排在它之后。
+    { provide: APP_GUARD, useClass: PasswordChangeGuard },
     // 校验参数装饰器的 schema 选项，见 README 的「请求校验」。
     { provide: APP_PIPE, useClass: StandardSchemaValidationPipe },
+    // 按 @ResponseSchema() 记下的结构裁剪响应，见 README 的「响应的字段」。
+    { provide: APP_INTERCEPTOR, useClass: StandardSchemaSerializerInterceptor },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
   ],
 })

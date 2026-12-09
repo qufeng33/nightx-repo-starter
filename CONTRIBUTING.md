@@ -55,7 +55,7 @@ pnpm test    # 端到端测试，需要 Docker
 pnpm build   # 构建 packages/create/dist，并把模板复制进去
 ```
 
-- **格式化与 lint：** 只在根目录的 `vite.config.ts` 中配置，写在 `packages/create` 的配置里不起作用。格式化覆盖整个仓库，三份配置的 `fmt` 相同，都按 Oxfmt 的默认分组排序导入；lint 与类型检查跳过模板，模板用自己的配置。三份配置开启同一套 lint 规则：正确性类，加上 ESLint 与 import 插件的 recommended、typescript-eslint 的 `strict-type-checked` 与 `stylistic-type-checked`；改动规则时三份一起改，只服务于某套模板的选项除外。
+- **格式化与 lint：** 只在根目录的 `vite.config.ts` 中配置，写在 `packages/create` 的配置里不起作用。格式化覆盖整个仓库，模板中的文件也按根配置格式化：模板改了 `fmt` 配置时，在根配置中给它同样的设置，如 nest 模板不格式化 `drizzle/`；三份配置都按 Oxfmt 的默认分组排序导入。lint 与类型检查跳过模板，模板用自己的配置。三份配置开启同一套 lint 规则：正确性类，加上 ESLint 与 import 插件的 recommended、typescript-eslint 的 `strict-type-checked` 与 `stylistic-type-checked`；改动规则时三份一起改，只服务于某套模板的选项除外。
 - **提交前检查：** `pnpm install` 时安装 git hook。提交时对暂存的文件运行 `vp check --fix`，格式问题自动修正，lint 或类型错误使提交失败。
 - **CI：** 在 Ubuntu 上运行 `pnpm check` 与 `pnpm test`，推送到 main 与手动运行时另在 macOS 上运行；用 zizmor 检查工作流的安全问题，「CI 通过」汇总这些任务的结果；拉取请求另检查标题。与 create-vue、vite 不同，拉取请求不在 macOS 上运行：GitHub 的 macOS 运行器有时分配不到，任务没开始就被取消，挡住合并；它没有 Docker，只跑一部分测试，见下面的「端到端测试」。macOS 上的问题在合并后的运行中暴露。
 - **版本一致性：** 三个工作区中，同一个依赖、`overrides` 中同一个选择器与 `devEngines` 的版本必须相同；vite-plus 依赖的 `tsrs`、`vite` 等包，版本还要与已安装的 vite-plus 声明的相同。`pnpm check` 会检查这两项。升级时三处一起改。
@@ -66,7 +66,7 @@ pnpm build   # 构建 packages/create/dist，并把模板复制进去
 
   再用 testcontainers 启动 PostgreSQL：
   - 迁移入口在空库上执行迁移；
-  - 应用在另一个空库上启动，启动时执行迁移，`/readyz` 的数据库检查通过；请求探针与 `/api` 下的路径，核对追踪 id 与请求日志；
+  - 应用在另一个空库上启动，启动时执行迁移，`/readyz` 的数据库检查通过；请求探针与 `/api` 下的路径，核对追踪 id 与请求日志；以 `.env.example` 中开发用的管理员登录，再用访问令牌读当前用户；
   - 在同一端口再启动一个实例，它记下 fatal 日志后以退出码 1 结束；
   - 发送 `SIGTERM` 后，关闭前的等待期间就绪探针返回 503、其他请求照常处理，进程最后以同一个信号退出，标准输出全程是 JSON。
 

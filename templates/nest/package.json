@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#/*": "./src/*"
+    "#/*": "./src/*",
+    "#test/*": "./test/*"
   },
   "scripts": {
     "dev": "vpx --watch --watch-kill-signal=SIGINT --env-file-if-exists=.env src/main.ts 2>&1 | pino-pretty",
@@ -12,9 +13,12 @@
     "check": "vp check",
     "test": "vp test",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "node --enable-source-maps --env-file-if-exists=.env dist/migrate.mjs"
+    "db:migrate": "node --enable-source-maps --env-file-if-exists=.env dist/migrate.mjs",
+    "hash-password": "node --enable-source-maps dist/hash-password.mjs"
   },
   "dependencies": {
+    "@clack/prompts": "1.9.0",
+    "@nestjs/authentication": "1.0.0",
     "@nestjs/common": "12.6.3",
     "@nestjs/config": "12.1.1",
     "@nestjs/core": "12.6.3",
@@ -33,6 +37,7 @@
   },
   "devDependencies": {
     "@nestjs/testing": "12.6.3",
+    "@standard-schema/spec": "1.1.0",
     "@testcontainers/postgresql": "12.2.2",
     "@types/node": "26.6.11",
     "drizzle-kit": "1.0.0-rc.6",
