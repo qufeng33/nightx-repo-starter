@@ -1,7 +1,4 @@
-import { getDrizzleToken } from "@nestjs/drizzle";
 import { expect, inject } from "vite-plus/test";
-
-import type { Database } from "#/database/database.ts";
 
 import { startTcpProxy } from "./helpers/tcp-proxy.ts";
 import { test as baseTest } from "./helpers/test-app.ts";
@@ -22,8 +19,8 @@ const test = baseTest
 test(
   "网络中断时 /readyz 返回 503 并关闭卡住的连接，恢复后返回 200",
   { timeout: 20_000 },
-  async ({ app, proxy }) => {
-    const pool = app.get<Database>(getDrizzleToken()).$client;
+  async ({ app, db, proxy }) => {
+    const pool = db.$client;
     // 先让连接池中有一条经代理的连接。
     const before = await app.inject({ method: "GET", url: "/readyz" });
     expect(before.statusCode, before.body).toBe(200);

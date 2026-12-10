@@ -1,21 +1,15 @@
 import type { ConfigService } from "@nestjs/config";
 import { type ConnectConfig, drizzle } from "drizzle-orm/postgres";
 
-import type { EnvironmentVariables } from "#/core/config/env.validation.ts";
+import type { DatabaseEnvironment, EnvironmentVariables } from "#/core/config/env.validation.ts";
 
 import { runMigrations } from "./migrations.ts";
 import { relations } from "./relations.ts";
 
-/** 连接数据库用到的环境变量。 */
-export type DatabaseEnvironment = Pick<
-  EnvironmentVariables,
-  | "DATABASE_HOST"
-  | "DATABASE_PORT"
-  | "DATABASE_USER"
-  | "DATABASE_PASSWORD"
-  | "DATABASE_NAME"
-  | "DATABASE_SSL"
->;
+/**
+ * 应用连接池的连接数上限。与驱动的默认值相同，写明是因为测试按它设置 PostgreSQL 的连接数上限。
+ */
+export const DATABASE_POOL_MAX = 10;
 
 /**
  * 驱动的连接参数，应用的连接池、迁移与测试都用它。每一项都显式传入：驱动遇到没传的 host、port、user、password、
@@ -58,6 +52,7 @@ export async function createDrizzleOptions(config: ConfigService<EnvironmentVari
     drizzle,
     connection: {
       ...connection,
+      max: DATABASE_POOL_MAX,
       // 在连接池中等待空闲连接最多 30 秒，超时报错。与驱动的默认值相同，写明的理由同 connectTimeout。
       acquireTimeoutMillis: 30_000,
       // 空闲 60 秒的连接关闭（驱动默认不关闭）：驱动不开 TCP keepalive，防火墙或 NAT 悄悄丢掉的空闲连接，

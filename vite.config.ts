@@ -2,15 +2,20 @@ import { defineConfig } from "vite-plus";
 
 // 在工作区内任何目录运行 vp check，都用这里的 fmt 与 lint 配置，packages/create 中的同名配置不起作用。
 export default defineConfig({
-  // 格式化覆盖整个仓库，包括两套模板。模板的 fmt 配置与这里相同；某套模板改了 fmt 配置时，在这里用 overrides 给它同样的设置。
-  fmt: { sortImports: true },
+  // 格式化覆盖整个仓库，两套模板中的文件也按这里的配置格式化：某套模板改了 fmt 配置时，在这里给它同样的设置，选项用
+  // overrides，不格式化的文件写进 ignorePatterns。
+  fmt: {
+    sortImports: true,
+    // 同 templates/nest/vite.config.ts：drizzle-kit 生成的迁移与快照原样提交。
+    ignorePatterns: ["templates/nest/drizzle/"],
+  },
   lint: {
     // 两套模板是独立的工作区，类型检查要用它们各自的依赖，由端到端测试在生成的项目中运行。
     ignorePatterns: ["templates/**"],
     // 写了 plugins 就替换默认的插件，所以列上默认的 unicorn、typescript、oxc，再加 import。
     plugins: ["unicorn", "typescript", "oxc", "import"],
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
-    // 正确性类的规则默认只报警告，vp check 遇到警告照样以 0 退出；设为错误，违反时检查失败。
+    // 正确性类的规则默认只报警告，设为错误，与下面逐条开启的规则同级。
     categories: { correctness: "error" },
     rules: {
       "vite-plus/prefer-vite-plus-imports": "error",
@@ -77,6 +82,7 @@ export default defineConfig({
       "typescript/no-unsafe-argument": "error",
       "typescript/no-unsafe-assignment": "error",
       "typescript/no-unsafe-call": "error",
+      "typescript/no-unsafe-class-instance-assignment": "error",
       "typescript/no-unsafe-enum-assignment": "error",
       "typescript/no-unsafe-enum-comparison": "error",
       "typescript/no-unsafe-function-type": "error",
@@ -153,7 +159,12 @@ export default defineConfig({
         },
       },
     ],
-    options: { typeAware: true, typeCheck: true },
+    options: {
+      typeAware: true,
+      typeCheck: true,
+      // 有警告时检查也失败：vp check 默认遇到警告照样以 0 退出，报警告的规则拦不住任何改动。
+      denyWarnings: true,
+    },
   },
   staged: {
     "*": "vp check --fix",

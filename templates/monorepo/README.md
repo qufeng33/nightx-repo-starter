@@ -59,7 +59,7 @@ vite.config.ts          全仓共用的格式化、lint 与类型检查配置
 - 引入带非可选 `vitest` peer 依赖的包（如 `@vitest/coverage-v8`）或使用浏览器测试模式时，在该包声明 `vitest`，并在 `pnpm-workspace.yaml` 的 `overrides` 中加 `vitest@*`，固定为 Vite+ 内置的版本。
 - lint、格式化与类型检查只在根 `vite.config.ts` 中配置。包级差异写进根配置的 `lint.overrides` 或 `fmt.overrides`。
 - 格式化时按 Oxfmt 的默认分组排序导入：Node.js 内置模块、依赖、`#` 开头的子路径导入、相对路径，组间空一行。只有副作用的导入不参与排序，在导入语句中的位置不变。`vp check` 报告顺序不对的导入，`vp check --fix` 重新排序。
-- oxlint 的正确性类规则设为错误：它们默认只报警告，`vp check` 遇到警告照样以 0 退出。另外开启 ESLint 与 import 插件的 recommended、typescript-eslint 的 `strict-type-checked` 与 `stylistic-type-checked` 中不属于正确性类的规则；不开 oxlint 中属于 nursery 类的规则，它们不受语义化版本约束。与预设不同的选项及原因写在根 `vite.config.ts` 的注释中。
+- lint 有警告时检查也失败（`lint.options.denyWarnings`）：`vp check` 默认遇到警告照样以 0 退出。oxlint 的正确性类规则默认只报警告，设为错误，与逐条开启的规则同级。另外开启 ESLint 与 import 插件的 recommended、typescript-eslint 的 `strict-type-checked` 与 `stylistic-type-checked` 中不属于正确性类的规则；不开 oxlint 中属于 nursery 类的规则，它们不受语义化版本约束。与预设不同的选项及原因写在根 `vite.config.ts` 的注释中。个别调用处的例外不关闭整条规则，在该行之前写 `// oxlint-disable-next-line <规则> -- <原因>`。
 - 测试文件不查 `typescript/no-unsafe-assignment`：Vitest 的非对称匹配器（如 `expect.any()`、`expect.objectContaining()`）返回 `any`，用作对象属性值时触发这条规则。
 - 包内的 `vite.config.ts` 只放该包的 dev、build、test、pack 与框架插件配置。
 - 不开启 `pack.exports`：它会在构建时改写 `package.json`。

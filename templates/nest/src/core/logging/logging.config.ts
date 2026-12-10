@@ -1,13 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { ConsoleLogger, filterLogLevels, type LogLevel } from "@nestjs/common";
 import type { ConfigService } from "@nestjs/config";
 import type { ClsService } from "nestjs-cls";
 import { nativeLoggerOptions, type Params } from "nestjs-pino";
 import type { DestinationStream, Level, SerializedRequest, SerializedResponse } from "pino";
 import type { Options } from "pino-http";
 
-import { type EnvironmentVariables, envSchema } from "#/core/config/env.validation.ts";
+import type { EnvironmentVariables } from "#/core/config/env.validation.ts";
 import type { AppContext } from "#/core/context/app-context.ts";
 
 /** 每条日志顶层都带当前上下文的追踪 id（`traceId`）与 `clientIp`；不在上下文中时没有这两个字段。 */
@@ -59,35 +58,17 @@ const PINO_LEVELS = {
 } satisfies Record<EnvironmentVariables["LOG_LEVEL"], Level>;
 
 /**
- * 启动日志器输出的级别：`LOG_LEVEL` 及以上，与之后 pino 的级别相同。值未经校验，无效时按默认值，随后的配置
- * 校验报出这个错误。级别在代码中指定，Nest 的 `NEST_LOG_LEVEL` 环境变量不起作用。
+ * `LoggerModule.forRootAsync()` 的 `useFactory`，返回 nestjs-pino 的选项（它称为 `Params`）：级别取自配置的
+ * `LOG_LEVEL`，上下文字段取自注入的 `cls`。不用静态的 `ClsServiceManager.getClsService()`：nestjs-cls 文档要求只在
+ * 确有必要时使用它，用它代替依赖注入时难以替换 `ClsService`，代码不好测试。测试另传 `destination`，把日志写到收集器
+ * 而不是标准输出。
  */
-export function startupLogLevels(value: string | undefined): LogLevel[] {
-  const schema = envSchema.shape.LOG_LEVEL;
-  // parse(undefined) 得到默认值。
-  const level = schema.safeParse(value).data ?? schema.parse(undefined);
-  return filterLogLevels(`>=${level}`);
-}
-
-/**
- * 启动日志器：pino 接管之前的日志由它输出，字段与级别同之后的日志。`main.ts` 与 `migrate.ts` 在配置校验之前
- * 创建它，所以直接传入进程环境变量 `LOG_LEVEL` 的值。
- */
-export function createStartupLogger(logLevel: string | undefined): ConsoleLogger {
-  return new ConsoleLogger({ json: true, logLevels: startupLogLevels(logLevel) });
-}
-
-/**
- * nestjs-pino 的参数，`LoggerModule.forRootAsync()` 的 `useFactory`：级别取自配置的 `LOG_LEVEL`，上下文字段取自
- * 注入的 `cls`。不用静态的 `ClsServiceManager.getClsService()`：nestjs-cls 文档要求只在确有必要时使用它，用它代替
- * 依赖注入时难以替换 `ClsService`，代码不好测试。测试另传 `destination`，把日志写到收集器而不是标准输出。
- */
-export function createLoggerParams(
+export function createLoggerOptions(
   config: ConfigService<EnvironmentVariables, true>,
   cls: ClsService<AppContext>,
   destination?: DestinationStream,
 ): Params {
-  const options: Options = {
+  const pinoHttp: Options = {
     // 字段名与格式同 Nest 的 ConsoleLogger 的 JSON 输出，与 main.ts 的启动日志器一致。
     ...nativeLoggerOptions,
     level: PINO_LEVELS[config.get("LOG_LEVEL", { infer: true })],
@@ -100,5 +81,5 @@ export function createLoggerParams(
     customLogLevel: requestLogLevel,
     serializers: requestLogSerializers,
   };
-  return { pinoHttp: destination ? [options, destination] : options };
+  return { pinoHttp: destination ? [pinoHttp, destination] : pinoHttp };
 }

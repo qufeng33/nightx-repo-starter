@@ -55,18 +55,19 @@ pnpm test    # 端到端测试，需要 Docker
 pnpm build   # 构建 packages/create/dist，并把模板复制进去
 ```
 
-- **格式化与 lint：** 只在根目录的 `vite.config.ts` 中配置，写在 `packages/create` 的配置里不起作用。格式化覆盖整个仓库，三份配置的 `fmt` 相同，都按 Oxfmt 的默认分组排序导入；lint 与类型检查跳过模板，模板用自己的配置。三份配置开启同一套 lint 规则：正确性类，加上 ESLint 与 import 插件的 recommended、typescript-eslint 的 `strict-type-checked` 与 `stylistic-type-checked`；改动规则时三份一起改，只服务于某套模板的选项除外。
+- **格式化与 lint：** 只在根目录的 `vite.config.ts` 中配置，写在 `packages/create` 的配置里不起作用。格式化覆盖整个仓库，模板中的文件也按根配置格式化：模板改了 `fmt` 配置时，在根配置中给它同样的设置，如 nest 模板不格式化 `drizzle/`；三份配置都按 Oxfmt 的默认分组排序导入。lint 与类型检查跳过模板，模板用自己的配置。三份配置开启同一套 lint 规则：正确性类，加上 ESLint 与 import 插件的 recommended、typescript-eslint 的 `strict-type-checked` 与 `stylistic-type-checked`；改动规则时三份一起改，只服务于某套模板的选项除外。
 - **提交前检查：** `pnpm install` 时安装 git hook。提交时对暂存的文件运行 `vp check --fix`，格式问题自动修正，lint 或类型错误使提交失败。
 - **CI：** 在 Ubuntu 上运行 `pnpm check` 与 `pnpm test`，推送到 main 与手动运行时另在 macOS 上运行；用 zizmor 检查工作流的安全问题，「CI 通过」汇总这些任务的结果；拉取请求另检查标题。与 create-vue、vite 不同，拉取请求不在 macOS 上运行：GitHub 的 macOS 运行器有时分配不到，任务没开始就被取消，挡住合并；它没有 Docker，只跑一部分测试，见下面的「端到端测试」。macOS 上的问题在合并后的运行中暴露。
 - **版本一致性：** 三个工作区中，同一个依赖、`overrides` 中同一个选择器与 `devEngines` 的版本必须相同；vite-plus 依赖的 `tsrs`、`vite` 等包，版本还要与已安装的 vite-plus 声明的相同。`pnpm check` 会检查这两项。升级时三处一起改。
 - **依赖更新：** Renovate 开拉取请求升级依赖，同一个依赖在三个工作区的升级放在同一个拉取请求中。vite-plus 的升级要在同一分支上补改 `catalog.vite` 与 `catalog.tsrs`，见模板 README 的「升级」一节。升级后按 [docs/UPSTREAM-ISSUES.md](docs/UPSTREAM-ISSUES.md) 复查该依赖的一节。不用 Dependabot：它不升级 `devEngines` 中的 pnpm 与 Node.js，`pnpm-workspace.yaml` 中只读取 catalog，不读取 `overrides`。
 - **端到端测试：** 打包后在系统临时目录中分别经 `npm exec` 与 `pnpm dlx` 生成项目，确认文件与模板一致，再在其中安装依赖、运行项目自己的命令；其余用例覆盖参数、目录状态与写入失败后的回滚。nest 项目还要用 node 直接运行构建产物，进程只带用例给出的环境变量。先做不需要数据库的检查：
   - 配置无效时启动失败，报错是中文，日志仍是 JSON，`LOG_LEVEL` 与 `NEST_LOG_LEVEL` 都设成 `fatal` 也照样输出；
-  - 数据库连不上时，迁移入口 `dist/migrate.mjs` 与应用都以退出码 1 结束，错误写成 JSON 日志，应用不监听端口。
+  - 标准输入不是终端时，计算密码哈希的命令说明原因后以退出码 1 结束；
+  - 数据库连不上时，迁移命令（`dist/cli.mjs migrate`）与应用都以退出码 1 结束，错误写成 JSON 日志，应用不监听端口。
 
   再用 testcontainers 启动 PostgreSQL：
-  - 迁移入口在空库上执行迁移；
-  - 应用在另一个空库上启动，启动时执行迁移，`/readyz` 的数据库检查通过；请求探针与 `/api` 下的路径，核对追踪 id 与请求日志；
+  - 迁移命令在空库上执行迁移，日志都写到标准错误；这个库中没有管理员，不设 `ADMIN_PASSWORD_HASH` 时，重置管理员密码的命令创建应用失败，记下 fatal 日志后立即以退出码 1 结束，不等连接池的空闲时限，`LOG_LEVEL` 设为 `error` 时不输出 `log` 级别的日志；
+  - 应用在另一个空库上启动，启动时执行迁移，`/readyz` 的数据库检查通过；请求探针与 `/api` 下的路径，核对追踪 id 与请求日志；以 `.env.example` 中开发用的管理员登录，再用访问令牌读当前用户；运行重置管理员密码的命令，标准输出只有新密码，日志中没有新密码，以它登录后须先修改密码；
   - 在同一端口再启动一个实例，它记下 fatal 日志后以退出码 1 结束；
   - 发送 `SIGTERM` 后，关闭前的等待期间就绪探针返回 503、其他请求照常处理，进程最后以同一个信号退出，标准输出全程是 JSON。
 

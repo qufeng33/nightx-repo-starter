@@ -8,6 +8,7 @@ const required = {
   DATABASE_USER: "app",
   DATABASE_PASSWORD: "password",
   DATABASE_NAME: "app",
+  JWT_SECRET: "test-jwt-secret",
 };
 
 describe("validateEnv", () => {
