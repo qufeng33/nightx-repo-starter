@@ -6,7 +6,7 @@ packages:
 catalog:
   tsrs: 7.1.0-beta.tsrs7
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
-  vite-plus: 1.9.0
+  vite-plus: 1.10.0
 
 overrides:
   vite@*: "catalog:"
