@@ -514,6 +514,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 ### pnpm 设置
 
 - 依赖的安装脚本只在 `pnpm-workspace.yaml` 的 `allowBuilds` 中列为 `true` 时执行。testcontainers 引入的 `ssh2`、`cpu-features`、`protobufjs` 列为 `false`，理由写在该文件的注释中。新加的依赖带安装脚本、又没有列出时，`pnpm install` 报 `ERR_PNPM_IGNORED_BUILDS` 并失败，查明脚本的作用后在 `allowBuilds` 中加上它。
+- `trustPolicy: no-downgrade`：依赖某个版本的可信度证据弱于比它早发布的正式版时（如以前的版本带来源证明，这个版本没有），pnpm 拒绝安装它，理由写在 `pnpm-workspace.yaml` 的注释中。范围依赖改选范围内其他的版本；没有别的版本可选时（如精确依赖）安装失败，报 `High-risk trust downgrade`，查明是维护者正常发布的版本后，在 `trustPolicyExclude` 中按版本放行。
 - `skills.dirs: []` 不链接依赖附带的 AI 代理 skill（如 drizzle-kit 附带的）：skill 的内容会成为 AI 编程代理的指令，批准一次就对该包以后的所有版本生效。需要时删掉这一项或列出要链接到的目录，再用 `pnpm approve` 批准要用的包。
 
 ### TypeScript

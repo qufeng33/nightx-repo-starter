@@ -67,6 +67,7 @@ vite.config.ts          全仓共用的格式化、lint 与类型检查配置
 
 ### pnpm 设置
 
+- `trustPolicy: no-downgrade`：依赖某个版本的可信度证据弱于比它早发布的正式版时（如以前的版本带来源证明，这个版本没有），pnpm 拒绝安装它，理由写在 `pnpm-workspace.yaml` 的注释中。范围依赖改选范围内其他的版本；没有别的版本可选时（如精确依赖）安装失败，报 `High-risk trust downgrade`，查明是维护者正常发布的版本后，在 `trustPolicyExclude` 中按版本放行。
 - `skills.dirs: []` 不链接依赖附带的 AI 代理 skill：skill 的内容会成为 AI 编程代理的指令，批准一次就对该包以后的所有版本生效。需要时删掉这一项或列出要链接到的目录，再用 `pnpm approve` 批准要用的包。
 
 ### 测试

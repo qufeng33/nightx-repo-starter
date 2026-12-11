@@ -15,6 +15,13 @@ allowBuilds:
   protobufjs: false
   ssh2: false
 
+# 某个版本的可信度证据弱于比它早发布的正式版时，拒绝安装这个版本，如以前的版本经可信发布、带来源证明，这个版本却
+# 没有：pnpm 把它当作包可能被他人接管的信号。minimumReleaseAge 只把新版本推迟一天安装，一天后仍未被发现的恶意
+# 版本照样装上；可信度下降的版本不论发布了多久都拦住。范围依赖跳过这样的版本，改选范围内其他的版本；没有别的版本
+# 可选时（如精确依赖）安装失败，查明是维护者正常发布的版本后，在 trustPolicyExclude 中按版本放行，如
+# example@1.2.3。见 pnpm 文档的「Mitigating supply chain attacks」。
+trustPolicy: no-downgrade
+
 # 不链接依赖附带的 agent skill（如 drizzle-kit 附带的）：skill 的内容会成为 AI 编程代理的指令，批准一次就对
 # 该包以后的所有版本生效。需要时删掉这一项或列出要链接到的目录，再用 pnpm approve 批准要用的包。见 pnpm 文档的
 # skills.dirs。
