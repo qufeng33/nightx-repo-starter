@@ -107,6 +107,13 @@
 - **模板：** nest。`src/database/migrations.ts` 的 `runMigrations()` 先在专用连接上取会话级咨询锁，`test/migrations.test.ts` 验证锁被占用时等待；README「数据库」写明锁的作用与部署前提（直连或会话级连接池）。
 - **修复后：** 迁移器自带锁后，删掉咨询锁与对应的测试，改写 README 中迁移的说明。
 
+### 没有检查待执行迁移的公开接口
+
+- **跟踪：** 没有 issue。2026-12-10 按 v1.0.0-rc.6 核对：`drizzle-orm/postgres/migrator` 只导出 `migrate()`；它读迁移目录用的 `readMigrationFiles()`（`drizzle-orm/migrator`）与判断待执行迁移用的 `getMigrationsToRun()`（`drizzle-orm/migrator.utils`）经 `package.json` 的通配导出 `./*` 才能导入，文档没有介绍；`drizzle-kit check` 只检查本地迁移目录的一致性，不连数据库。
+- **现象：** 要在不执行迁移的情况下知道数据库是否落后于代码，只能自己查迁移记录表 `drizzle.__drizzle_migrations`，再用迁移器的这两个内部函数比对。记录表的结构与这两个函数都是迁移器的内部实现，记录表在 1.0 已改过一次（加了 `name` 列）。
+- **模板：** nest。`src/database/migrations.ts` 的 `assertMigrationsApplied()` 查记录表，用这两个函数判断，应用启动时有待执行的迁移就失败；`test/migrations.test.ts` 覆盖没有记录表、缺少迁移与多出迁移三种情况。README「升级」要求升级 Drizzle 后运行全部测试。
+- **修复后：** 改用公开接口，保留启动时检查的行为与测试。在那之前，升级 drizzle-orm 时核对这两个函数与记录表的结构是否变化。
+
 ### 改动已执行的迁移不会被发现
 
 - **跟踪：** [drizzle-team/drizzle-orm#6706](https://github.com/drizzle-team/drizzle-orm/issues/6706)（OPEN）。

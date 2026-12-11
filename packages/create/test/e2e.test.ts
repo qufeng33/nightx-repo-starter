@@ -326,7 +326,7 @@ async function verifyNestApp(projectDir: string): Promise<void> {
     }),
   );
 
-  // 端口 1 上没有服务，连接立即被拒绝。迁移命令的错误未被捕获，记 fatal 日志后以退出码 1 结束；应用启动时的迁移
+  // 端口 1 上没有服务，连接立即被拒绝。迁移命令的错误未被捕获，记 fatal 日志后以退出码 1 结束；应用启动时检查迁移
   // 失败，Nest 记下 error 日志后以退出码 1 结束，不监听端口。
   const unreachable = {
     DATABASE_HOST: "127.0.0.1",
@@ -360,30 +360,41 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   onTestFinished(async () => {
     await container.stop();
   });
-  /** 连接容器中 `name` 库的环境变量。`DATABASE_SSL` 不设，用默认值。 */
-  const database = (name: string) => ({
+  /** 连接容器中 app 库的环境变量。`DATABASE_SSL` 不设，用默认值。 */
+  const database = {
     DATABASE_HOST: container.getHost(),
     DATABASE_PORT: String(container.getPort()),
     DATABASE_USER: container.getUsername(),
     DATABASE_PASSWORD: container.getPassword(),
-    DATABASE_NAME: name,
-  });
+    DATABASE_NAME: "app",
+  };
 
-  await psql(container, container.getDatabase(), "create database migrated");
-  const migration = cli("migrate", { env: database("migrated") });
+  // 同发布流程：新库上先启动应用，它不执行迁移，检查出尚未执行的迁移后以退出码 1 结束；运行迁移命令之后才能启动。
+  await psql(container, container.getDatabase(), "create database app");
+  const unmigrated = run(process.execPath, args, {
+    cwd: projectDir,
+    env: { PORT: "0", ...database, ...appEnv },
+  });
+  expect(unmigrated.status, unmigrated.output).toBe(1);
+  expect(stderrLogs(unmigrated), unmigrated.output).toContainEqual(
+    expect.objectContaining({ level: "error", message: expect.stringContaining("尚未执行") }),
+  );
+  expect(await migrated(container, "app")).toBe(false);
+
+  const migration = cli("migrate", { env: database });
   expect(migration.status, migration.output).toBe(0);
   expect(migration.stdout).toBe("");
   expect(stderrLogs(migration), migration.output).toContainEqual(
     expect.objectContaining({ level: "log", context: "Migrations" }),
   );
-  expect(await migrated(container, "migrated")).toBe(true);
+  expect(await migrated(container, "app")).toBe(true);
 
   // 迁移命令不创建管理员。不设 ADMIN_PASSWORD_HASH 时，重置管理员密码的命令创建应用时检查初始管理员失败，Nest 不返回
   // 应用，打开的连接池无从关闭；错误未被捕获，进程照样立即以退出码 1 结束。命令捕获错误后只设退出码时，进程等到连接池
   // 的空闲时限（60 秒）才退出，超过这里的时限而失败。
   // LOG_LEVEL 设为 error，检查命令的日志级别同应用：创建应用时 log 级别的日志不输出，fatal 日志照样输出。
   const withoutAdmin = cli("reset-admin-password", {
-    env: { ...database("migrated"), JWT_SECRET: appEnv.JWT_SECRET, LOG_LEVEL: "error" },
+    env: { ...database, JWT_SECRET: appEnv.JWT_SECRET, LOG_LEVEL: "error" },
     timeout: 30_000,
   });
   expect(withoutAdmin.status, withoutAdmin.output).toBe(1);
@@ -400,11 +411,10 @@ async function verifyNestApp(projectDir: string): Promise<void> {
     expect.objectContaining({ level: "log" }),
   );
 
-  await psql(container, container.getDatabase(), "create database app");
   // PORT=0 由系统分配端口，实际端口取自启动日志。
   const app = spawn(process.execPath, args, {
     cwd: projectDir,
-    env: { PORT: "0", ...database("app"), ...appEnv },
+    env: { PORT: "0", ...database, ...appEnv },
   });
   let exit: { code: number | null; signal: NodeJS.Signals | null } | Error | undefined;
   const closed = new Promise<void>((resolve) => {
@@ -480,11 +490,9 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   const livez = await request("/livez");
   expect(livez.status).toBe(200);
   await livez.body?.cancel();
-  // 应用创建完成之前已执行迁移。
   const ready = await request("/readyz");
   expect(ready.status).toBe(200);
   expect(await ready.json()).toMatchObject({ info: { database: { status: "up" } } });
-  expect(await migrated(container, "app")).toBe(true);
 
   // 探针不记请求日志，用 /api 下不存在的路径检查追踪 id 与请求日志。日志在响应结束后写出。
   const missing = await request("/api/missing");
@@ -505,7 +513,7 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   });
 
   // 重置管理员密码：标准输出只有新密码一行，日志写到标准错误，都是 JSON，不含新密码。以新密码登录后须先修改密码。
-  const reset = cli("reset-admin-password", { env: { ...database("app"), ...appEnv } });
+  const reset = cli("reset-admin-password", { env: { ...database, ...appEnv } });
   expect(reset.status, reset.output).toBe(0);
   expect(reset.stdout, reset.output).toMatch(/^\S+\n$/);
   const newPassword = reset.stdout.trimEnd();
@@ -519,7 +527,7 @@ async function verifyNestApp(projectDir: string): Promise<void> {
   // 进程退出前记一条 fatal 日志。监听改成会接管错误的 uncaughtException 时，进程不再以 1 退出。
   const occupied = run(process.execPath, args, {
     cwd: projectDir,
-    env: { PORT: port, ...database("app"), ...appEnv },
+    env: { PORT: port, ...database, ...appEnv },
   });
   expect(occupied.status, occupied.output).toBe(1);
   const fatal = jsonLines(occupied.stdout).find((log) => log.level === "fatal");

@@ -1,13 +1,19 @@
+import { Logger } from "@nestjs/common";
 import type { Connection } from "drizzle-orm/postgres";
-import { expect } from "vite-plus/test";
+import { expect, test } from "vite-plus/test";
 
-import { MIGRATION_LOCK_KEY, runMigrations } from "#/database/migrations.ts";
+import {
+  MIGRATION_LOCK_KEY,
+  assertMigrationsApplied,
+  runMigrations,
+} from "#/database/migrations.ts";
 
-import { test } from "./helpers/test-app.ts";
-import { clientConfig, connect, createTestDatabase } from "./helpers/test-database.ts";
+import { LogCapture } from "./helpers/log-capture.ts";
+import { createTestApp } from "./helpers/test-app.ts";
+import { clientConfig, connect, createTestDatabase, execute } from "./helpers/test-database.ts";
 
-// 应用的库是空库 template1 的副本，启动时从头执行迁移。
-test.override("template", "template1");
+// 不输出迁移的进度日志：迁移不在应用中执行，Nest 的 Logger 默认向终端写带颜色的文本。
+Logger.overrideLogger(false);
 
 // 迁移建立的迁移记录表存在时，迁移已经执行过。
 async function migrated(client: Connection): Promise<boolean> {
@@ -19,12 +25,41 @@ async function migrated(client: Connection): Promise<boolean> {
   return rows[0]?.migrated === true;
 }
 
-test("应用启动时在空库上执行迁移", async ({ app, database, onTestFinished }) => {
-  const response = await app.inject({ method: "GET", url: "/readyz" });
-  expect(response.statusCode, response.body).toBe(200);
-  const client = await connect(database);
-  onTestFinished(() => client.end());
-  expect(await migrated(client)).toBe(true);
+test("没有执行过迁移的库上，应用启动失败", async ({ onTestFinished }) => {
+  const { database, drop } = await createTestDatabase("template1");
+  onTestFinished(drop);
+  await expect(
+    createTestApp({ logCapture: new LogCapture(), database, environment: {}, controllers: [] }),
+  ).rejects.toThrow(/^数据库有 \d+ 个迁移尚未执行：/);
+});
+
+test("代码中有迁移尚未执行时，检查失败并列出它", async ({ onTestFinished }) => {
+  const { database, drop } = await createTestDatabase();
+  onTestFinished(drop);
+  // 删掉最新一个迁移的记录，如同代码中新加了这个迁移而数据库还没有执行；再记一个代码中没有的迁移，如同共用这个库的
+  // 另一个分支执行过的。只有一个迁移时，不加这条记录，记录表就是空的，测不出按名称逐个比对。
+  const [row] = await execute(
+    database,
+    "delete from drizzle.__drizzle_migrations where id = (select max(id) from drizzle.__drizzle_migrations) returning name",
+  );
+  await execute(
+    database,
+    "insert into drizzle.__drizzle_migrations (hash, created_at, name) values ('', 0, '99991231235959_other_branch')",
+  );
+  await expect(assertMigrationsApplied(clientConfig(database))).rejects.toThrow(
+    `数据库有 1 个迁移尚未执行：${String(row?.name)}。`,
+  );
+});
+
+// 滚动更新时，发布流程先为新版本执行迁移，旧版本的实例仍在这个库上启动。
+test("数据库执行过代码中没有的迁移时，检查通过", async ({ onTestFinished }) => {
+  const { database, drop } = await createTestDatabase();
+  onTestFinished(drop);
+  await execute(
+    database,
+    "insert into drizzle.__drizzle_migrations (hash, created_at, name) values ('', 0, '99991231235959_newer_release')",
+  );
+  await expect(assertMigrationsApplied(clientConfig(database))).resolves.toBeUndefined();
 });
 
 test("咨询锁被占用时，迁移等到锁释放后才执行", { timeout: 20_000 }, async ({ onTestFinished }) => {

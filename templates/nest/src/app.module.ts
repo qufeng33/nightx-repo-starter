@@ -29,7 +29,7 @@ import { HealthModule } from "./modules/health/health.module.ts";
       inject: [ConfigService, ClsService],
       useFactory: createLoggerOptions,
     }),
-    // 工厂先执行尚未执行的迁移，应用创建完成之前数据库已是最新。
+    // 工厂先检查迁移都已执行，有尚未执行的迁移时应用启动失败。
     DrizzleModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
