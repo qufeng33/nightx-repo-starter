@@ -595,9 +595,13 @@ describe.for([
     }
     await verify?.(projectDir);
 
-    // 关掉类型检查时，没有类型错误的项目照样通过上面的 check。临时放入有类型错误的文件，确认 check 会报告它。
+    // 关掉类型检查时，没有类型错误的项目照样通过上面的 check。临时在根目录放入有类型错误的文件，确认 check 会报告它。
+    // 这个错误只在开启 noUncheckedIndexedAccess 时出现：根目录的文件没有对应的 tsconfig 时按 TypeScript 的默认选项检查，不报。
     const typeError = path.join(projectDir, "type-error.ts");
-    fs.writeFileSync(typeError, "export const value: string = 42;\n");
+    fs.writeFileSync(
+      typeError,
+      "const items: string[] = [];\nexport const first: string = items[0];\n",
+    );
     const check = run("pnpm", ["check"], { cwd: projectDir, timeout: 300_000 });
     expect(check.status, check.output).not.toBe(0);
     expect(check.output).toContain("TS2322");
@@ -731,6 +735,25 @@ describe("参数、环境或目标目录不满足要求时退出，不改动文�
     );
     expect(fs.readdirSync(cwd)).toEqual(["link"]);
     expect(fs.readlinkSync(path.join(cwd, "link"))).toBe("missing");
+  });
+
+  // 读取路径失败时，报错带上系统给出的原因，这里是 ELOOP。
+  test("目标路径是循环的符号链接", ({ workspace }) => {
+    const cwd = fs.mkdtempSync(path.join(workspace.workDir, "loop-"));
+    fs.symlinkSync("loop", path.join(cwd, "loop"));
+    expectFailure(create(workspace, ["loop", "--template", "nest"], cwd), "ELOOP");
+    expect(fs.readdirSync(cwd)).toEqual(["loop"]);
+    expect(fs.readlinkSync(path.join(cwd, "loop"))).toBe("loop");
+  });
+
+  // 路径上的条目读不出来、又不是不存在时（这里一段超过 255 字节，ENAMETOOLONG），报告无法读取，不当作不存在去新建目录。
+  test("目标路径中有一段过长", ({ workspace }) => {
+    const cwd = fs.mkdtempSync(path.join(workspace.workDir, "long-"));
+    expectFailure(
+      create(workspace, [`${"a".repeat(256)}/my-app`, "--template", "nest"], cwd),
+      "无法读取",
+    );
+    expect(fs.readdirSync(cwd)).toEqual([]);
   });
 
   test("目标目录不为空且没有 --overwrite", ({ workspace }) => {

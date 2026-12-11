@@ -93,6 +93,13 @@
 - **模板：** nest。README「数据库」写明驱动不支持 LISTEN/NOTIFY。
 - **修复后：** 删掉 README 中的这句。
 
+### 排队等待空闲连接的查询不随 `signal` 取消
+
+- **跟踪：** 没有 issue。v1.0.0-rc.6 的 `postgres/src/pool.ts`：带 `signal` 或 `timeout` 的查询经 `runExclusive()`（第 598 行）先取连接，连接池已满且连接都被独占时进入 `waitForFree()`（第 297 行），它只按 `acquireTimeoutMillis` 超时，不监听 `signal`；`signal` 在取得连接后才由 `postgres/src/connection.ts` 的 `armSignal()`（第 1817 行）检查。2026-12-10 实测：`max: 1` 的连接池，连接被独占 2 秒，排队查询的 `signal` 在 1 秒时中止，查询到 2 秒取得连接时才以中止的原因失败，语句没有执行。
+- **现象：** 中止 `signal` 不让排队的查询离开队列，它要等到取得连接或排队超时才结束。
+- **模板：** nest。`src/database/database.health.ts` 把 terminus 的 `signal` 传给 `select 1`；README「数据库」的 `/readyz` 一条写明连接都被独占时，检查的排队不随检查取消，最多 30 秒。
+- **修复后：** 改写 README 的这一句：排队随检查取消。
+
 ### 迁移器不防止并发执行
 
 - **跟踪：** [drizzle-team/drizzle-orm#874](https://github.com/drizzle-team/drizzle-orm/issues/874)（OPEN）。加锁的拉取请求 [drizzle-team/drizzle-orm#6451](https://github.com/drizzle-team/drizzle-orm/pull/6451) 已关闭，未合并。
