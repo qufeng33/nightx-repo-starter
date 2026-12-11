@@ -257,44 +257,61 @@ function templateFromArg(name: string | undefined): TemplateName | undefined {
   throw new CreateError(`没有名为「${name}」的模板，可选值：${TEMPLATE_NAMES.join("、")}。`);
 }
 
-/** 检查能否在 targetDir 生成项目：路径上最近的已有条目必须是目录，已有的项目目录不能包含当前目录。 */
+/**
+ * 检查能否在 targetDir 生成项目：路径上最近的已有条目必须是目录，已有的项目目录不能包含当前目录。
+ * 读取路径失败时（如符号链接循环、没有权限）同样返回 invalid，problem 中带上系统给出的原因。
+ */
 function inspectTarget(targetDir: string): Target {
-  // 不用 fs.existsSync：它跟随符号链接，会把失效的链接当成不存在，生成失败时这个链接会被当作新建的目录删除。
-  let existing = targetDir;
-  let firstMissing: string | undefined;
-  while (!entryExists(existing)) {
-    firstMissing = existing;
-    existing = path.dirname(existing);
-  }
-  const stat = fs.statSync(existing, { throwIfNoEntry: false });
-  const shown = `「${path.relative(process.cwd(), existing)}」`;
-  if (stat === undefined) {
-    return { kind: "invalid", problem: `${shown}是失效的符号链接，指向的位置不存在。` };
-  }
-  if (!stat.isDirectory()) {
-    return { kind: "invalid", problem: `${shown}已存在，且不是目录。` };
-  }
-  if (firstMissing !== undefined) {
-    return { kind: "missing", firstMissing };
-  }
-  // 包含当前目录的目录必然不为空，清空它会删掉当前目录。
-  const relative = path.relative(fs.realpathSync(targetDir), process.cwd());
-  if (relative !== "" && relative.split(path.sep)[0] !== ".." && !path.isAbsolute(relative)) {
+  try {
+    // 不用 fs.existsSync：它跟随符号链接，会把失效的链接当成不存在，生成失败时这个链接会被当作新建的目录删除。
+    let existing = targetDir;
+    let firstMissing: string | undefined;
+    while (!entryExists(existing)) {
+      firstMissing = existing;
+      existing = path.dirname(existing);
+    }
+    const stat = fs.statSync(existing, { throwIfNoEntry: false });
+    const shown = `「${path.relative(process.cwd(), existing)}」`;
+    if (stat === undefined) {
+      return { kind: "invalid", problem: `${shown}是失效的符号链接，指向的位置不存在。` };
+    }
+    if (!stat.isDirectory()) {
+      return { kind: "invalid", problem: `${shown}已存在，且不是目录。` };
+    }
+    if (firstMissing !== undefined) {
+      return { kind: "missing", firstMissing };
+    }
+    // 包含当前目录的目录必然不为空，清空它会删掉当前目录。
+    const relative = path.relative(fs.realpathSync(targetDir), process.cwd());
+    if (relative !== "" && relative.split(path.sep)[0] !== ".." && !path.isAbsolute(relative)) {
+      return {
+        kind: "invalid",
+        problem: `${describeDir(targetDir)}包含当前目录，不能在这里生成项目。`,
+      };
+    }
+    return { kind: "directory", entries: fs.readdirSync(targetDir) };
+  } catch (error) {
     return {
       kind: "invalid",
-      problem: `${describeDir(targetDir)}包含当前目录，不能在这里生成项目。`,
+      problem: `无法读取${describeDir(targetDir)}：${errorMessage(error)}。`,
     };
   }
-  return { kind: "directory", entries: fs.readdirSync(targetDir) };
 }
 
-/** 路径上有条目时返回 true。与 fs.existsSync 不同，失效的符号链接也算存在。 */
+/**
+ * 路径上有条目时返回 true。与 fs.existsSync 不同，失效的符号链接也算存在。
+ * 只有 ENOENT 与 ENOTDIR（路径中的某一级不是目录）表示不存在，其他错误照常抛出。
+ */
 function entryExists(file: string): boolean {
   try {
     fs.lstatSync(file);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      return false;
+    }
+    throw error;
   }
 }
 
