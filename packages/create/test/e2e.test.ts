@@ -733,6 +733,25 @@ describe("参数、环境或目标目录不满足要求时退出，不改动文�
     expect(fs.readlinkSync(path.join(cwd, "link"))).toBe("missing");
   });
 
+  // 读取路径失败时，报错带上系统给出的原因，这里是 ELOOP。
+  test("目标路径是循环的符号链接", ({ workspace }) => {
+    const cwd = fs.mkdtempSync(path.join(workspace.workDir, "loop-"));
+    fs.symlinkSync("loop", path.join(cwd, "loop"));
+    expectFailure(create(workspace, ["loop", "--template", "nest"], cwd), "ELOOP");
+    expect(fs.readdirSync(cwd)).toEqual(["loop"]);
+    expect(fs.readlinkSync(path.join(cwd, "loop"))).toBe("loop");
+  });
+
+  // 路径上的条目读不出来、又不是不存在时（这里一段超过 255 字节，ENAMETOOLONG），报告无法读取，不当作不存在去新建目录。
+  test("目标路径中有一段过长", ({ workspace }) => {
+    const cwd = fs.mkdtempSync(path.join(workspace.workDir, "long-"));
+    expectFailure(
+      create(workspace, [`${"a".repeat(256)}/my-app`, "--template", "nest"], cwd),
+      "无法读取",
+    );
+    expect(fs.readdirSync(cwd)).toEqual([]);
+  });
+
   test("目标目录不为空且没有 --overwrite", ({ workspace }) => {
     const cwd = fs.mkdtempSync(path.join(workspace.workDir, "non-empty-"));
     fs.mkdirSync(path.join(cwd, "my-app"));
