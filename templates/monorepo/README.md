@@ -33,6 +33,7 @@ packages/
   typescript-config/    共享 tsconfig（@repo/typescript-config）
 package.json            根脚本；devEngines 固定 pnpm 与 Node.js 的版本
 pnpm-workspace.yaml     工作区范围、Vite+ 工具链版本（catalog）、依赖覆盖与 skill 的设置
+tsconfig.json           根目录文件的类型检查配置
 turbo.json              任务定义与缓存规则
 vite.config.ts          全仓共用的格式化、lint 与类型检查配置
 ```
@@ -83,6 +84,9 @@ vite.config.ts          全仓共用的格式化、lint 与类型检查配置
 - 不安装 `typescript` 包：类型检查与编辑器语言服务都由 tsrs 提供。
 - 各包的 `tsconfig.json` 继承 `@repo/typescript-config/base.json`，并在 `devDependencies` 中写 `"@repo/typescript-config": "workspace:*"`。turbo 依据这条包间依赖，把共享配置计入各包的缓存哈希。
 - `base.json` 只放与运行环境无关的严格选项。`module`、`moduleResolution`、`lib`、`types`、`jsx` 由各包按运行环境设置。
+- 根目录的 `tsconfig.json` 检查不属于任何包的文件，如根目录的 `vite.config.ts`。`vp check` 按离文件最近的 `tsconfig.json` 检查，这些文件没有它时按 TypeScript 的默认选项检查，`noUncheckedIndexedAccess` 等严格选项不生效。
+  - 以相对路径继承 `base.json`。根目录的文件在 Node.js 中运行：`module` 设为 `nodenext`；同 Vite+ 的 monorepo 模板开启 `allowImportingTsExtensions`，导入本地文件写 `.ts` 后缀。
+  - `exclude` 排除 `apps`、`packages`，Vite+ 的模板不排除。不排除时根配置也收录各包的文件，而包的选项与根目录不同（如 Nest 应用关闭 `erasableSyntaxOnly`），在根目录直接运行 `tsrs` 时按根目录的选项检查它们而报错。`pnpm-workspace.yaml` 加了工作区目录时，同步加进 `exclude`。
 - `verbatimModuleSyntax` 已开启：只作类型使用的导入必须写成 `import type`。
 - `erasableSyntaxOnly` 已开启：不能写枚举、带运行时代码的命名空间与构造函数参数属性这类需要转换才能运行的 TypeScript 语法，源码去掉类型标注就是可运行的 JavaScript。NestJS 应用按 Nest 文档在构造函数参数上写 `private readonly` 注入依赖，在该应用的 `tsconfig.json` 中设为 `false`。
 - `skipLibCheck` 保持为 `true`，与 NestJS 官方的 typescript-starter 相同：不检查依赖自带的声明文件，依赖声明中的类型错误不会挡住本项目的类型检查。

@@ -595,9 +595,13 @@ describe.for([
     }
     await verify?.(projectDir);
 
-    // 关掉类型检查时，没有类型错误的项目照样通过上面的 check。临时放入有类型错误的文件，确认 check 会报告它。
+    // 关掉类型检查时，没有类型错误的项目照样通过上面的 check。临时在根目录放入有类型错误的文件，确认 check 会报告它。
+    // 这个错误只在开启 noUncheckedIndexedAccess 时出现：根目录的文件没有对应的 tsconfig 时按 TypeScript 的默认选项检查，不报。
     const typeError = path.join(projectDir, "type-error.ts");
-    fs.writeFileSync(typeError, "export const value: string = 42;\n");
+    fs.writeFileSync(
+      typeError,
+      "const items: string[] = [];\nexport const first: string = items[0];\n",
+    );
     const check = run("pnpm", ["check"], { cwd: projectDir, timeout: 300_000 });
     expect(check.status, check.output).not.toBe(0);
     expect(check.output).toContain("TS2322");
