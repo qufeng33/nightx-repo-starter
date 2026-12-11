@@ -68,7 +68,7 @@ test/                   请求测试
 ```
 
 - 依赖方向是 `src/modules` → `src/database` → `src/core`：`src/core` 不能导入 `src/database` 与 `src/modules`，`src/database` 不能导入 `src/modules`，lint 报错拦截。
-- `test/` 导入 `src/`，`src/` 中的文件（包括单元测试）不能导入 `test/`，lint 报错拦截：应用代码导入测试代码时，打包把它与它导入的开发依赖（如 `@nestjs/testing`、testcontainers）一起打进 `dist/`，测试专用的设置（如降低了成本的密码哈希器）用在生产中，类型检查与打包都不报错。
+- `test/` 导入 `src/`，`src/` 中的文件（包括单元测试）不能导入 `test/`，lint 报错拦截：应用代码导入测试代码时，打包把它打进 `dist/`，测试专用的设置（如降低了成本的密码哈希器）用在生产中；这段测试代码只导入生产依赖时，类型检查与打包都不报错。
 - `src/core` 按用途分子目录，不按构件类型分出 `filters/`、`interceptors/` 这样的目录：全局的构件放进它所属用途的目录，如全局异常过滤器在 `http/`，请求上下文的中间件在 `context/`，构件类型由文件名的后缀表明。按类型分会拆开同一用途的代码，如自写的全局校验管道与 `validation/` 中的 zod 设置。只有一个功能模块用的守卫、拦截器等放在该模块的目录中。
 - 功能模块中分控制器、服务与仓库三层：
   - 控制器只处理 HTTP：取参数、选状态码与响应的结构，经服务访问数据，不注入数据库与仓库。Nest 文档 Authentication 的 `MeController` 直接注入 `UsersRepository`，在控制器中检查邮箱是否已被使用；这里这类规则写在服务中，业务规则与事务只在服务一层，加规则或事务时控制器不必改动。
@@ -495,6 +495,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 - `pnpm-workspace.yaml` 的 `vite@*` 覆盖把所有 `vite` 依赖（包括插件声明的 peer 依赖）解析到 Vite+ 内核 `@voidzero-dev/vite-plus-core`，只保留一份 Vite。去掉它，插件会另装一份上游 Vite，与 `vp` 加载的不是同一个模块实例，跨副本的 `instanceof` 判断会失效。
 - 引入带非可选 `vitest` peer 依赖的包（如 `@vitest/coverage-v8`）或使用浏览器测试模式时，在 `devDependencies` 中声明 `vitest`，并在 `pnpm-workspace.yaml` 的 `overrides` 中加 `vitest@*`，固定为 Vite+ 内置的版本。
 - 不开启 `pack.exports`：它会在构建时改写 `package.json`。
+- 打包时 `dependencies` 与 `peerDependencies` 中的包保持外部引用，代码导入其他来自 `node_modules` 的包时 `vp pack` 报错（`pack.deps.onlyBundle` 设为空列表），如只声明在 `devDependencies` 中的包。tsdown 默认把这样的包打进产物，构建照常成功，只输出一条提示，声明放错了容易被忽略。生产代码要用的包，用 `pnpm add` 加进 `dependencies`。
 
 ### pnpm 设置
 

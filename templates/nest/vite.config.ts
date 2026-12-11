@@ -291,5 +291,8 @@ export default defineConfig({
     // 应用与命令两个入口，构建为 dist/main.mjs 与 dist/cli.mjs。
     entry: ["src/main.ts", "src/cli.ts"],
     sourcemap: true,
+    // dependencies 与 peerDependencies 中的包保持外部引用，运行时从 node_modules 加载。其余来自 node_modules 的包默认
+    // 打进产物，只输出一条提示；设为空列表后，打包时报错并列出导入它的文件：生产代码导入的包要声明在 dependencies 中。
+    deps: { onlyBundle: [] },
   },
 });
