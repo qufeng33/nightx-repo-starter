@@ -47,7 +47,7 @@ describe("validateEnv", () => {
     expect(validateEnv({ ...required, DATABASE_PORT: value }).DATABASE_PORT).toBe(Number(value));
   });
 
-  // 驱动把端口 0 当作没传，改连 PGPORT 或 5432 上的数据库，应用启动时还会在那里执行迁移。
+  // 驱动把端口 0 当作没传，改连 PGPORT 或 5432 上的数据库，migrate 命令会在那里执行迁移。
   test.for(["0", "65536", "abc"])("DATABASE_PORT=%s 时报错并指出变量名", (value) => {
     expect(() => validateEnv({ ...required, DATABASE_PORT: value })).toThrow(
       /^环境变量无效：\nDATABASE_PORT: /,

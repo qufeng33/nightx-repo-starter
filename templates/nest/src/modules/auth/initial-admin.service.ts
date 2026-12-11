@@ -9,8 +9,8 @@ import { UsersService } from "#/modules/users/users.service.ts";
 export const ADMIN_USERNAME = "admin";
 
 /**
- * 应用启动时，没有用户名为 {@link ADMIN_USERNAME} 的用户就创建，见 README 的「登录与令牌」。迁移在模块初始化时已经
- * 执行，这里的表已是最新。
+ * 应用启动时，没有用户名为 {@link ADMIN_USERNAME} 的用户就创建，见 README 的「登录与令牌」。模块初始化时已检查迁移
+ * 都已执行，这里的表已是最新。
  */
 @Injectable()
 export class InitialAdminService implements OnApplicationBootstrap {

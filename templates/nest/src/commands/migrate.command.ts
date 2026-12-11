@@ -5,8 +5,8 @@ import { connectionConfig } from "#/database/database.config.ts";
 import { runMigrations } from "#/database/migrations.ts";
 
 /**
- * `migrate`：只执行迁移，供发布流程在启动新版本之前单独运行。不创建 Nest 应用，只校验连接数据库的环境变量。应用启动时
- * 同样执行迁移，两者都持有咨询锁，同时运行时依次执行。用法见 README 的「数据库」。
+ * `migrate`：执行尚未执行的迁移，发布流程在启动新版本之前运行它，用法见 README 的「数据库」。不创建 Nest 应用，只校验
+ * 连接数据库的环境变量。同时运行的几次经咨询锁依次执行。
  */
 export function migrateCommand(): Command {
   return new Command("migrate")

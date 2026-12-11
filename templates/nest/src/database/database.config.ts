@@ -3,7 +3,7 @@ import { type ConnectConfig, drizzle } from "drizzle-orm/postgres";
 
 import type { DatabaseEnvironment, EnvironmentVariables } from "#/core/config/env.validation.ts";
 
-import { runMigrations } from "./migrations.ts";
+import { assertMigrationsApplied } from "./migrations.ts";
 import { relations } from "./relations.ts";
 
 /**
@@ -35,8 +35,8 @@ export function connectionConfig(env: DatabaseEnvironment): ConnectConfig {
 }
 
 /**
- * `DrizzleModule.forRootAsync()` 的 `useFactory`：先执行尚未执行的迁移，再交给模块创建连接池。迁移失败时应用
- * 启动失败，连接池尚未创建。连接池由模块在 `onApplicationShutdown()` 中关闭，晚于停机时的等待。
+ * `DrizzleModule.forRootAsync()` 的 `useFactory`：先检查迁移都已执行，再交给模块创建连接池。有尚未执行的迁移时
+ * 应用启动失败，连接池尚未创建。连接池由模块在 `onApplicationShutdown()` 中关闭，晚于停机时的等待。
  */
 export async function createDrizzleOptions(config: ConfigService<EnvironmentVariables, true>) {
   const connection = connectionConfig({
@@ -47,7 +47,7 @@ export async function createDrizzleOptions(config: ConfigService<EnvironmentVari
     DATABASE_NAME: config.get("DATABASE_NAME", { infer: true }),
     DATABASE_SSL: config.get("DATABASE_SSL", { infer: true }),
   });
-  await runMigrations(connection);
+  await assertMigrationsApplied(connection);
   return {
     drizzle,
     connection: {

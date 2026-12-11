@@ -20,18 +20,19 @@
 ```bash
 pnpm install         # 安装依赖；首次安装时下载声明版本的 Node.js
 cp .env.example .env # 把 DATABASE_* 改成本地 PostgreSQL 的连接信息，JWT_SECRET 填 openssl rand -base64 32 的输出
-pnpm dev             # 启动开发服务，默认端口 3000；先执行尚未执行的迁移
+pnpm dev             # 先执行尚未执行的迁移，再启动开发服务，默认端口 3000
 ```
 
-| 命令               | 作用                                                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `pnpm dev`         | 用 `vpx --watch` 直接运行 TypeScript 源码，日志经 pino-pretty 格式化；改动后以 `SIGINT` 重启，不经过停机前的等待；不做类型检查 |
-| `pnpm check`       | 格式、lint 与类型检查                                                                                                          |
-| `pnpm test`        | 运行单元测试与请求测试；请求测试需要 Docker                                                                                    |
-| `pnpm build`       | 用 `vp pack` 打包成应用入口 `dist/main.mjs` 与命令入口 `dist/cli.mjs`，依赖保持外部引用，附源码映射                            |
-| `pnpm start`       | 运行应用的构建产物；开启源码映射，错误栈中的位置指向 `src/` 下的源码                                                           |
-| `pnpm db:generate` | 按 `src/database/schema/` 中的表生成迁移文件，写入 `drizzle/`                                                                  |
-| `pnpm cli <命令>`  | 运行 `dist/cli.mjs` 中的命令，如 `pnpm cli migrate`，要先构建，见[命令](#命令)                                                 |
+| 命令               | 作用                                                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`         | 先运行 `pnpm db:migrate`，再用 `vpx --watch` 直接运行 TypeScript 源码，应用的日志经 pino-pretty 格式化；改动后以 `SIGINT` 重启，不经过停机前的等待；不做类型检查 |
+| `pnpm check`       | 格式、lint 与类型检查                                                                                                                                            |
+| `pnpm test`        | 运行单元测试与请求测试；请求测试需要 Docker                                                                                                                      |
+| `pnpm build`       | 用 `vp pack` 打包成应用入口 `dist/main.mjs` 与命令入口 `dist/cli.mjs`，依赖保持外部引用，附源码映射                                                              |
+| `pnpm start`       | 运行应用的构建产物；开启源码映射，错误栈中的位置指向 `src/` 下的源码。不执行迁移，数据库有尚未执行的迁移时启动失败                                               |
+| `pnpm db:generate` | 按 `src/database/schema/` 中的表生成迁移文件，写入 `drizzle/`                                                                                                    |
+| `pnpm db:migrate`  | 从源码运行 `migrate` 命令，执行尚未执行的迁移，不必先构建，见[数据库](#数据库)                                                                                   |
+| `pnpm cli <命令>`  | 运行 `dist/cli.mjs` 中的命令，如 `pnpm cli migrate`，要先构建，见[命令](#命令)                                                                                   |
 
 ## 目录结构
 
@@ -89,7 +90,7 @@ test/                   请求测试
 | `LOG_LEVEL`           | `log`     | 输出这一级及以上的日志。取值是 Nest 的级别名，由低到高为 `verbose`、`debug`、`log`、`warn`、`error`，见[日志](#日志)                                                                       |
 | `DATABASE_HOST`       | 必填      | PostgreSQL 的主机名或地址                                                                                                                                                                  |
 | `DATABASE_PORT`       | `5432`    | PostgreSQL 的端口，1 到 65535 的十进制整数                                                                                                                                                 |
-| `DATABASE_USER`       | 必填      | 数据库账号，要有执行迁移的权限，见[数据库](#数据库)                                                                                                                                        |
+| `DATABASE_USER`       | 必填      | 数据库账号。应用只需读写数据，`migrate` 命令要能改动结构，两者可以用不同的账号，见[数据库](#数据库)                                                                                        |
 | `DATABASE_PASSWORD`   | 必填      | 数据库账号的密码                                                                                                                                                                           |
 | `DATABASE_NAME`       | 必填      | 数据库名                                                                                                                                                                                   |
 | `DATABASE_SSL`        | `disable` | 取值同 libpq 的 `sslmode`：`disable` 不加密；`require` 加密但不校验证书；`verify-ca` 校验证书链；`verify-full` 还校验证书中的主机名与连接的主机是否相符。校验用的根证书见[数据库](#数据库) |
@@ -107,7 +108,7 @@ test/                   请求测试
 
 - 校验写成 `ConfigModule` 的 `validate` 函数（`validateEnv()`），不用 `validationSchema`：后者也接受 zod 的 schema，但错误信息的前缀固定为英文 `Config validation error: `，也不能只对环境变量使用「未设置」「不能为空」这两条消息。
 
-- `pnpm dev`、`pnpm start` 与 `pnpm cli` 读取项目根目录的 `.env`，可由 `.env.example` 复制得到；环境中已设置的变量优先。直接运行 `node dist/main.mjs`、`node dist/cli.mjs` 时不读取 `.env`，`ConfigModule` 自己也不读（`ignoreEnvFile`）。`.env` 由 Node.js 解析，规则与 dotenv 有差异：不支持 `KEY: value` 写法，引号内不支持转义的引号。找不到 `.env` 时，Node.js 向标准错误写一行文本 `.env not found. Continuing without it.`，它不是应用的日志。
+- `pnpm dev`、`pnpm start`、`pnpm cli` 与 `pnpm db:migrate` 读取项目根目录的 `.env`，可由 `.env.example` 复制得到；环境中已设置的变量优先。直接运行 `node dist/main.mjs`、`node dist/cli.mjs` 时不读取 `.env`，`ConfigModule` 自己也不读（`ignoreEnvFile`）。`.env` 由 Node.js 解析，规则与 dotenv 有差异：不支持 `KEY: value` 写法，引号内不支持转义的引号。找不到 `.env` 时，Node.js 向标准错误写一行文本 `.env not found. Continuing without it.`，它不是应用的日志。
 - 新加变量时，在 `envSchema` 中加一项；连接数据库的变量加在 `databaseEnvSchema` 中，`migrate` 命令与测试连接数据库时只校验这一组。字符串变量写 `.min(1)` 或更严格的规则（如 `z.url()`、`z.enum()`），否则空字符串被当作合法值，`env.validation.test.ts` 会因此失败。自定义的错误消息不要写入变量的值：`validateEnv()` 原样输出消息，值可能是密钥。
 - 读取配置时注入 `ConfigService<EnvironmentVariables, true>`，用 `get("PORT", { infer: true })` 取值，所在模块导入 `ConfigModule`；不直接读 `process.env`。例外只在入口与不创建 Nest 应用的命令：`main.ts` 与 `cli.ts` 的日志器在配置校验之前创建，直接取 `LOG_LEVEL`，见[日志](#日志)；`migrate` 命令不创建 Nest 应用，直接用 `validateDatabaseEnv()` 校验 `process.env` 中连接数据库的变量，不要求应用的其他变量（如 `JWT_SECRET`），见[命令](#命令)。泛型写在注入处：不写时 `get()` 接受任意键、返回 `any`；写成类型别名再注入时，别名只能用 `import type` 导入，启动时报找不到依赖，见[依赖注入](#依赖注入)。
 - 不用 `@nestjs/config` 的 `registerAs()` 定义分组的配置：它的工厂不接收参数，只能直接读 `process.env`，读到的是未经 `envSchema` 转换的字符串；请求测试中应用的配置不在 `process.env` 中，它也读不到，见[测试](#测试)。
@@ -234,7 +235,7 @@ test/                   请求测试
   - 请求：请求结构的输出经服务传给仓库，仓库写入方法的参数类型从表的 `$inferInsert` 取，如 `UsersRepository` 的 `CreateUserValues`，请求的类型与列不兼容时编译报错。
   - 类型查不到的取值约束（如长度、格式）是业务规则，写在请求的结构中。
 - 后端内部要按表的形状校验数据时（如批量导入），用 `drizzle-orm/zod` 从表生成基础结构：写在表所在的文件，以表名的单数命名，如 `userInsertSchema`（`createInsertSchema()`）、`userSelectSchema`、`userUpdateSchema`，只导出用到的。
-- 表之间的关系写在 `relations.ts`，用 Drizzle 1.0 的 `defineRelations()`，它只影响 `db.query` 的关系查询，外键仍写在表结构中。改动表结构后运行 `pnpm db:generate`，drizzle-kit 对照 `drizzle/` 中的快照生成新的迁移文件，迁移文件与快照一同提交。`drizzle.config.ts` 不写连接参数，drizzle-kit 只用来生成迁移，不用它执行迁移：`drizzle-kit migrate` 不加锁，生产环境还要装上这个开发依赖；`drizzle-kit push` 不经迁移文件直接改库，不要用在共享的数据库上。
+- 表之间的关系写在 `relations.ts`，用 Drizzle 1.0 的 `defineRelations()`，它只影响 `db.query` 的关系查询，外键仍写在表结构中。改动表结构后运行 `pnpm db:generate`，drizzle-kit 对照 `drizzle/` 中的快照生成新的迁移文件，迁移文件与快照一同提交；再运行 `pnpm db:migrate` 在本地的库上执行。`drizzle.config.ts` 不写连接参数，drizzle-kit 只用来生成迁移，不用它执行迁移：`drizzle-kit migrate` 不加锁，生产环境还要装上这个开发依赖；`drizzle-kit push` 不经迁移文件直接改库，不要用在共享的数据库上。
 - 建表的约定：
   - 表用 `drizzle-orm/pg-core` 的 `snakeCase.table()` 定义，列名由属性名转成蛇形，如 `passwordHash` 对应 `password_hash`，不逐列写列名。
   - 各表共用的列由 `src/database/columns.ts` 的函数生成：主键 `id()`、创建与更新时间 `timestamps()`、带时区的时间 `timestamptz()`。
@@ -245,16 +246,29 @@ test/                   请求测试
 - 一次执行的全部待执行迁移在同一个事务中，其中一个失败时全部回滚。因此：
   - `CREATE INDEX CONCURRENTLY` 等不能在事务中执行的语句不写进迁移，在发布流程之外单独执行。
   - 给已有的枚举加值（`ALTER TYPE … ADD VALUE`）与使用新值分两次发布：新值要等事务提交后才能使用，同一批迁移中使用它，迁移失败，报 `unsafe use of new value`。枚举在同一批迁移中新建时不报错，所以从空库建起的测试数据库发现不了这个问题。
-- 迁移在两处执行，都调用 `src/database/migrations.ts` 的 `runMigrations()`：
-  - 应用启动时，`createDrizzleOptions()` 先执行尚未执行的迁移，再交给模块创建连接池。迁移失败时应用启动失败；迁移期间不监听端口。
-  - `migrate` 命令（`pnpm cli migrate`，容器中 `node dist/cli.mjs migrate`）只执行迁移，供发布流程在新版本启动之前单独运行，只要求连接数据库的环境变量；日志与失败时的退出码见[命令](#命令)。
+- 迁移只由 `migrate` 命令执行，它调用 `src/database/migrations.ts` 的 `runMigrations()`：开发时 `pnpm db:migrate` 从源码运行，`pnpm dev` 启动前先运行它；构建后 `pnpm cli migrate`，容器中 `node dist/cli.mjs migrate`。发布流程在启动新版本之前运行它，如在 Kubernetes 中作为单独的 Job 运行。命令只要求连接数据库的环境变量，日志与失败时的退出码见[命令](#命令)。
+  - 应用不执行迁移，启动时检查：`createDrizzleOptions()` 先调用 `assertMigrationsApplied()`，`drizzle/` 中有迁移尚未在数据库中执行时应用启动失败，错误中列出这些迁移；检查通过后才交给模块创建连接池。判断同迁移器：名称不在迁移记录表 `drizzle.__drizzle_migrations` 中的迁移尚未执行。数据库中多出代码里没有的迁移不算错误：滚动更新时发布流程已为新版本执行迁移，旧版本的实例照样要能启动。
+  - NestJS 文档以 `drizzle-kit migrate` 执行迁移，也给出在 `forRootAsync()` 的工厂中迁移的写法，并提醒：「When several instances of your application start at the same time, each of them tries to apply the migrations. In such deployments, run `drizzle-kit migrate` as a separate step of your release process instead.」模板面向多实例部署，按这条提醒在发布流程中迁移：迁移失败时新版本不启动，旧版本照常服务；应用的账号不需要改动结构的权限；迁移耗时不计入应用的启动，`startupProbe` 不必为它留时间。
+  - 命令先在一条专用连接上取 PostgreSQL 的会话级咨询锁，再执行迁移：Drizzle 的迁移器自己不加锁，同时开始的两次迁移会各自执行同一批迁移。发布流程重试或重复触发时，同一数据库上同时运行的几次 `migrate` 依次执行，后执行的发现没有待执行的迁移。锁被占用时一直等待，日志「另一个进程正在迁移，等待它结束」，等待的上限是发布任务自己的时限；迁移结束或进程退出时锁随连接释放。持锁的进程卡住（如停止响应或网络中断）时，服务器在连接空闲 60 秒后终止会话，锁随之释放：迁移事务中按空闲事务的时限；迁移器在事务之前建表、读取已执行的迁移，以及提交之后到关闭连接之前，连接在事务外，按迁移连接上设置的 PostgreSQL `idle_session_timeout`。
+  - 咨询锁绑定在数据库会话上，迁移要直连数据库，或经会话级的连接池（如 PgBouncer 的 `pool_mode = session`）。经 PgBouncer 的事务级连接池时，加锁与之后的语句可能落在不同的服务器连接上，锁不起作用，锁也可能留在别的连接上不释放。
+- 迁移要同时兼容新旧两个版本的代码：滚动更新时，迁移执行之后、旧版本的实例全部停止之前，旧版本仍在新的结构上运行。旧代码不兼容的改动（如删列、改列名）分两次发布：先发布不再使用这一列的代码，下一次发布再删列。
+- 应用只读写数据，`migrate` 命令要能改动结构，两者可以用不同的数据库账号，应用的账号就没有改动结构的权限。以超级用户执行一次（账号名、密码与库名按实际修改）：
 
-  两者都先在一条专用连接上取 PostgreSQL 的会话级咨询锁，再执行迁移：Drizzle 的迁移器自己不加锁，同时开始的两次迁移会各自执行同一批迁移。有了锁，同一数据库上同时启动的多个实例依次迁移，后执行的发现没有待执行的迁移。锁被占用时一直等待，日志「另一个进程正在迁移，等待它结束」；迁移结束或进程退出时锁随连接释放。持锁的进程卡住（如停止响应或网络中断）时，服务器在连接空闲 60 秒后终止会话，锁随之释放：迁移事务中按空闲事务的时限；迁移器在事务之前建表、读取已执行的迁移，以及提交之后到关闭连接之前，连接在事务外，按迁移连接上设置的 PostgreSQL `idle_session_timeout`。NestJS 文档同样在 `forRootAsync()` 的工厂中迁移，并提醒多个实例同时启动的问题，这里用咨询锁解决。
+  ```sql
+  create role migrator login password '…';
+  create role app login password '…';
+  -- 迁移账号拥有这个库，能建模式，也能在 public 模式中建表：PostgreSQL 15 起，普通账号默认不能在 public 中建表。
+  create database app owner migrator;
+  -- 连接新建的库再执行。迁移账号之后建立的模式（包括迁移记录所在的 drizzle 模式）、表与序列，应用账号都能使用：
+  -- 读写表，为 serial 列与显式的序列取号。
+  alter default privileges for role migrator grant usage on schemas to app;
+  alter default privileges for role migrator grant select, insert, update, delete on tables to app;
+  alter default privileges for role migrator grant usage on sequences to app;
+  ```
 
-  咨询锁绑定在数据库会话上，迁移要直连数据库，或经会话级的连接池（如 PgBouncer 的 `pool_mode = session`）。经 PgBouncer 的事务级连接池时，加锁与之后的语句可能落在不同的服务器连接上，锁不起作用，锁也可能留在别的连接上不释放。
+  `migrate` 命令以 `migrator` 连接，应用与其他命令以 `app` 连接。默认权限只作用于之后建立的模式、表与序列，要在第一次迁移之前执行；库中已有这些对象时，另对已有的执行 `grant`。`test/database-privileges.test.ts` 按这些语句建立账号，验证应用以 `app` 启动并处理请求。
 
 - 迁移目录 `drizzle/` 按当前工作目录解析：在项目根目录运行应用与命令，部署时让 `drizzle/` 位于工作目录下。
-- 启动时迁移的代价：数据库不可用时应用启动失败；应用的数据库账号要有执行迁移的权限；迁移耗时较长时，`startupProbe` 要留够时间，或者在发布流程中先运行 `migrate` 命令。
 - `/readyz` 检查数据库：`select 1` 在 1 秒内返回为通过，否则返回 503，响应体的 `error.database` 说明原因。到时检查的查询随之取消（terminus 把 `signal` 传给驱动）：查询正在执行时，驱动向服务器发取消请求，服务器上的查询随之停止，连接回到连接池继续使用。网络中断时取消请求也到不了服务器，5 秒后驱动关闭这条连接，卡住的连接不会再被取用。建立新连接失败时（如数据库拒绝连接、网络中断），连接池在后台重试，间隔从 50 毫秒起逐次翻倍，最长 2 秒；重新连上之前的检查返回 503。连接池已满时，检查排在其他查询之后：驱动默认让查询共享连接，检查排在负载最低的连接上执行中的查询之后；连接都被事务等独占时，检查排队等待空闲连接，排队不随检查取消，最多 30 秒，取得连接后不发出查询，连接直接归还。
 
 ### 登录与令牌
@@ -300,7 +314,7 @@ test/                   请求测试
 - 设置的密码（修改密码时的新密码、`hash-password` 命令输入的密码、重置密码时随机生成的密码）按 NFKC 规范化后为 10 到 128 位，只能由英文字母、数字与英文符号组成，不含空格，大写字母、小写字母、数字与符号都要有。修改密码时，新密码还不能与当前密码相同。登录只做 NFKC 规范化，限 1 到 128 位，不检查规则。规则写在 `src/modules/auth/auth.schemas.ts` 的 `newPasswordSchema`，与当前密码的比较在 `changePasswordSchema`。
   - 四类字符用于满足网络安全等级保护对身份鉴别信息复杂度的要求，见 GB/T 22239-2019《信息安全技术 网络安全等级保护基本要求》安全计算环境中的身份鉴别；标准不规定字符种类，四类字符是这里的取法。Nest 文档的示例只限长度（12 到 128 位）；NIST SP 800-63B-4 的 [Password Verifiers](https://pages.nist.gov/800-63-4/sp800-63b.html#passwordver) 要求单因素认证的密码至少 15 位，禁止组合规则。这里与二者不同。
   - 代价：用户常以可预测的方式满足组合规则，如 `Password1!`，强度的提升小于预期；不能用含空格的短语或中文作密码。
-- 初始管理员：应用启动、迁移完成后，没有用户名为 `admin` 的用户时创建它（`InitialAdminService`），密码哈希取自 `ADMIN_PASSWORD_HASH`，登录后不必修改密码。
+- 初始管理员：应用启动、检查迁移之后，没有用户名为 `admin` 的用户时创建它（`InitialAdminService`），密码哈希取自 `ADMIN_PASSWORD_HASH`，登录后不必修改密码。
   - 环境变量中只放哈希，不放密码：Secret、进程的环境变量与 `.env` 中留下的是与数据库中相同的哈希，拿到它不能直接登录。
   - 生成：构建后运行 `pnpm cli hash-password`，在终端中输入两次密码，输入时不回显，密码要符合上文设置密码的规则。标准输出只有哈希，提示写到标准错误。在容器中运行 `node dist/cli.mjs hash-password`，`docker run` 与 `kubectl exec` 要加 `-it`，标准输入不是终端时命令失败；加了 `-t`，提示与哈希合成一路输出，从终端复制最后一行。要在脚本中只取哈希，在本地用同一版本运行 `pnpm cli hash-password`，哈希的参数同样取自 `passwordHasherOptions`。哈希中有 `$`，写进 `.env` 或 shell 命令时用单引号括起来。
   - `.env.example` 中是开发用的密码 `Dev-Admin-1` 的哈希，复制为 `.env` 后以 `admin` 与这个密码登录。部署时用来自 Secret 的值。
@@ -339,7 +353,7 @@ test/                   请求测试
       port: 3000
   ```
 
-  启动较慢时（包括启动时执行的迁移耗时较长），再用 `/livez` 配置 `startupProbe`，并调大它的 `failureThreshold`。
+  启动较慢时，再用 `/livez` 配置 `startupProbe`，并调大它的 `failureThreshold`。
 
 - `main.ts` 调用 `app.enableShutdownHooks(["SIGTERM", "SIGINT"])`，收到这两个信号时执行 `onModuleDestroy()` 等关闭钩子，其他信号按 Node.js 的默认行为结束进程，不执行关闭钩子。不监听 `SIGSEGV` 等崩溃信号：真实崩溃时调用 JS 监听器不安全，进程可能停止响应而不退出，见 Node.js 文档的 [Signal events](https://nodejs.org/api/process.html#signal-events)。
 - 收到 `SIGTERM` 后，Nest 按顺序执行关闭流程，见 NestJS 文档的 [Lifecycle events](https://docs.nestjs.com/fundamentals/lifecycle-events)：
@@ -384,7 +398,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
   - 命令名或选项写错时，commander 把报错以英文文本写到标准错误，退出码为 1。
 - 加命令：
   - 在 `src/commands/` 中写一个返回 commander 的 `Command` 的函数，文件名为 `<命令>.command.ts`，在 `cli.ts` 中用 `addCommand()` 注册，同 commander 文档中的 `.addCommand(build.makeBuildCommand())`。命令说明用中文。
-  - 要用应用的服务时，在 `src/commands/application-context.ts` 的 `withApplicationContext()` 的回调中用 `app.get()` 取，同 Nest 文档的 [Standalone applications](https://docs.nestjs.com/standalone-applications)。它与 `main.ts` 用同一个根模块与环境变量校验：只校验命令用到的变量时，缺 `JWT_SECRET` 等变量也能通过校验，到用它的 provider 才失败。创建时与应用启动一样执行迁移、检查初始管理员，只是不监听端口；`app.get()` 取得的服务直接调用，不经过中间件、守卫、管道与拦截器。业务写在服务中，命令只处理参数与输出，同控制器。
+  - 要用应用的服务时，在 `src/commands/application-context.ts` 的 `withApplicationContext()` 的回调中用 `app.get()` 取，同 Nest 文档的 [Standalone applications](https://docs.nestjs.com/standalone-applications)。它与 `main.ts` 用同一个根模块与环境变量校验：只校验命令用到的变量时，缺 `JWT_SECRET` 等变量也能通过校验，到用它的 provider 才失败。创建时与应用启动一样检查迁移、检查初始管理员，只是不监听端口；`app.get()` 取得的服务直接调用，不经过中间件、守卫、管道与拦截器。业务写在服务中，命令只处理参数与输出，同控制器。
   - 不用应用的服务时，不创建 Nest 应用，只校验命令自己读的环境变量，如 `migrate`。
   - `src/commands` 与 `main.ts`、`cli.ts` 一样在最上层，导入根模块与各模块的服务；其他目录不导入它。
 - 帮助中 commander 自带的文字是英文，如 `Usage:`、`Options:` 与 `display help for command`，不改成中文：commander 没有本地化的设置，汉化只能对照它内部的英文原文逐条替换。标题在 `configureHelp()` 的 `styleTitle()` 中替换，帮助选项与 `help` 命令的说明在每个命令上设置（`helpOption()`、`helpCommand()`，或用 `copyInheritedSettings()` 从程序复制）；升级 commander 后原文一变，替换就不再生效，也不报错。报错（如 `error: unknown command`）由代码拼出英文，只能经 `configureOutput()` 整条改写，汉化了帮助，报错仍是英文。
@@ -431,13 +445,13 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 - 用例中的 spy 用 `using` 声明（`using spy = vi.spyOn(...)`），离开所在的块时自动还原；夹具中创建的 spy 在 `onCleanup()` 中还原。文件中的用例共用一个应用，没有还原的 spy 会留给后面的用例。不开 Vitest 的 `restoreMocks`：它在每个用例之前还原全部 spy，文件作用域夹具中的 spy 从第二个用例起就失效。
 - 每个文件只有一个应用：nestjs-pino 在模块级只保留一个 pino-http 实例，同一进程里的第二个应用仍把请求日志写进第一个应用的 `logCapture`；靠 Vitest 默认的按文件隔离，不同文件的应用才不会串用，所以不要设置 `isolate: false`。
 - oxlint 的 Vitest 插件对全部 `*.test.ts` 开启。请求测试从 `test/helpers/test-app.ts` 导入扩展后的 `test`，插件不能跨模块追踪，认不出其中的测试调用：用例中的 `expect` 会被误报为 `no-standalone-expect`，所以 `test/` 中关掉这条规则；聚焦、禁用、重复的用例标题、无断言与条件断言在 `test/` 中也查不出，其中 `.only` 与没有断言的用例由上面两项运行时检查拦住。不依赖识别测试调用的规则在 `test/` 中照常生效，如漏写匹配器、`expect.poll()` 没有 `await`、`vi.mock()` 不在模块顶层。
-- 请求测试的数据库由 `integration` 组的全局准备 `test/helpers/global-setup.ts` 提供：它用 testcontainers 启动一个 PostgreSQL 15 容器（应用支持的最低版本，测试中用到更高版本才有的特性时报错），执行迁移得到模板库 `app_template`。每个测试文件的 `testDatabase` 夹具用 `test/helpers/test-database.ts` 的 `createTestDatabase()` 从模板库复制一个新库，`database` 是连接它的 `DATABASE_*` 变量；应用连接这个库，启动时没有待执行的迁移。文件结束时先关闭应用，再关闭清理用的连接并删除库。删除不加 `FORCE`：测试打开的连接没有关闭时，删除等待约 5 秒后失败，没关闭的连接由此暴露。
-  - 在模块顶层写 `test.override("template", "template1")` 时复制空库，应用启动时从头执行迁移，见 `migrations.test.ts`。用例另需一个库时，调用 `test/helpers/test-database.ts` 的 `createTestDatabase()`。
+- 请求测试的数据库由 `integration` 组的全局准备 `test/helpers/global-setup.ts` 提供：它用 testcontainers 启动一个 PostgreSQL 15 容器（应用支持的最低版本，测试中用到更高版本才有的特性时报错），执行迁移得到模板库 `app_template`。每个测试文件的 `testDatabase` 夹具用 `test/helpers/test-database.ts` 的 `createTestDatabase()` 从模板库复制一个新库，`database` 是连接它的 `DATABASE_*` 变量；应用连接这个库。文件结束时先关闭应用，再关闭清理用的连接并删除库。删除不加 `FORCE`：测试打开的连接没有关闭时，删除等待约 5 秒后失败，没关闭的连接由此暴露。
+  - 在模块顶层写 `test.override("template", "template1")` 时复制空库，应用启动之前要在夹具中先执行迁移，否则启动失败，见 `database-privileges.test.ts`。用例另需一个库时，调用 `test/helpers/test-database.ts` 的 `createTestDatabase()`；要断言应用启动失败时，不用 `app` 夹具，调用 `test-app.ts` 的 `createTestApp()`，见 `migrations.test.ts`。
   - testcontainers 解析出的容器主机是回环地址时（Docker 在本机），PostgreSQL 容器的端口只绑定 127.0.0.1，不向局域网暴露测试库的固定密码。容器关闭了 `fsync` 等持久化设置以加快速度。全部测试结束后容器停止；测试进程异常退出时，由 testcontainers 启动的 Ryuk 容器清理。
   - 要模拟网络中断，让应用经 `test/helpers/tcp-proxy.ts` 的 TCP 代理连接数据库：`blackhole` 设为 `true` 时数据有去无回，查询既不返回也不报错。`database-stall.test.ts` 在模块顶层扩展文件作用域的 `proxy` 夹具，再用它的端口覆盖 `environment`。
   - 本地与 CI 都由 testcontainers 启动数据库，不连接环境提供的数据库（如 GitLab CI 的 `services`）：测试会建库、删库、终止连接，变量指错时波及共用的库，PostgreSQL 的版本也要在两处维护。不用 PGlite：它在进程内运行，只有一个连接，验证不了多个连接之间的咨询锁、连接被数据库终止后的恢复与网络中断。
   - 全局准备按 `integration` 组解析后的 `maxWorkers` 设置容器的 `max_connections`：每个工作进程同时只运行一个测试文件，文件最多占用应用连接池的 `DATABASE_POOL_MAX` 个连接、清理用的 `RESET_POOL_MAX` 个连接，加上用例与夹具直接开的连接，见 `global-setup.ts` 的 `maxConnections()`。用例要同时另开更多连接时，同步改这个函数；连接不够时新连接报 `too many clients already`。上限不低于 PostgreSQL 的默认值 100：共享锁表的大小与它成正比，迁移与清理都在一个事务中锁住全部表与索引，上限过低时表多的库报 `out of shared memory`。
-- 数据隔离：每个用例开始前，自动夹具 `resetDatabase` 清理本文件的测试库，用例从空的业务表开始。自动夹具早于所有 `beforeEach` 执行；它依赖 `app`，应用先初始化（如执行迁移）再清理，每个用例的起点相同。清理的是表中的数据，应用内存中的状态（如缓存）不随之重置。约定：
+- 数据隔离：每个用例开始前，自动夹具 `resetDatabase` 清理本文件的测试库，用例从空的业务表开始。自动夹具早于所有 `beforeEach` 执行；它依赖 `app`，应用先初始化（如创建初始管理员）再清理，每个用例的起点相同。清理的是表中的数据，应用内存中的状态（如缓存）不随之重置。约定：
   - 用例不依赖其他用例写入的数据，也不依赖 id 的具体值：序列不重置，用插入返回的行定位数据。
   - 准备数据放在 `beforeEach` 或用例中：`beforeAll` 写入的数据在第一个用例开始前就被清理。各用例共用的基础数据由迁移写入，所在的表加进 `PRESERVED_TABLES`，测试不修改它们。
   - 业务表放在 `public` 以外的模式中时，把模式加进 `APP_SCHEMAS`，名字按 SQL 的写法，含大写字母的加双引号。
@@ -529,4 +543,4 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 
   安装后用 `pnpm exec vp toolchain` 核对。`vite-plus` 与 `vite` 别名的版本不匹配时，Vite+ 会在运行 Vite 命令前停止，并提示运行 `vp migrate`。
 
-- **Drizzle：** `drizzle-orm` 与 `drizzle-kit` 一起升级到同一版本：迁移文件由 drizzle-kit 生成，由 drizzle-orm 的迁移器执行。
+- **Drizzle：** `drizzle-orm` 与 `drizzle-kit` 一起升级到同一版本：迁移文件由 drizzle-kit 生成，由 drizzle-orm 的迁移器执行。升级后运行全部测试：驱动是内部包，启动时的迁移检查用到迁移器的内部函数与迁移记录表，都没有兼容承诺；`test/migrations.test.ts` 覆盖这项检查。

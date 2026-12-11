@@ -7,12 +7,13 @@
     "#test/*": "./test/*"
   },
   "scripts": {
-    "dev": "vpx --watch --watch-kill-signal=SIGINT --env-file-if-exists=.env src/main.ts 2>&1 | pino-pretty",
+    "dev": "pnpm db:migrate && vpx --watch --watch-kill-signal=SIGINT --env-file-if-exists=.env src/main.ts 2>&1 | pino-pretty",
     "build": "vp pack",
     "start": "node --enable-source-maps --env-file-if-exists=.env dist/main.mjs",
     "check": "vp check",
     "test": "vp test",
     "db:generate": "drizzle-kit generate",
+    "db:migrate": "vpx --env-file-if-exists=.env src/cli.ts migrate",
     "cli": "node --enable-source-maps --env-file-if-exists=.env dist/cli.mjs"
   },
   "dependencies": {
