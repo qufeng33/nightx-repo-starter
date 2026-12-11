@@ -17,14 +17,14 @@ export class DatabaseHealthIndicator {
   isHealthy(key: string) {
     return this.healthIndicatorService
       .check(key)
-      .attempt(() => this.ping())
+      .attempt(({ signal }) => this.ping(signal))
       .withTimeout(PING_TIMEOUT_MS);
   }
 
-  // 时限落在查询本身：到时驱动向服务器发取消请求，服务器上的查询随之停止；5 秒后查询仍没有结束（如网络中断）时，
-  // 驱动关闭这条连接，卡住的连接不会再被取用。
+  // 时限到时 terminus 中止 signal，驱动取消查询：正在执行的，向服务器发取消请求，服务器上的查询随之停止，5 秒后仍没有
+  // 结束（如网络中断）时关闭这条连接，卡住的连接不会再被取用；还在排队等空闲连接的，取得连接后不发出。
   // 结果不带查询的返回值：attempt() 的返回值会被加进检查结果，terminus 12.2.0 对此警告已弃用。
-  private async ping(): Promise<void> {
-    await this.db.$client.query("select 1", [], { timeout: PING_TIMEOUT_MS });
+  private async ping(signal: AbortSignal): Promise<void> {
+    await this.db.$client.query("select 1", [], { signal });
   }
 }
