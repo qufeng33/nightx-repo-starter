@@ -10,7 +10,7 @@
   },
   "devDependencies": {
     "tsrs": "catalog:",
-    "turbo": "2.11.13",
+    "turbo": "2.11.14",
     "vite-plus": "catalog:"
   },
   "devEngines": {
