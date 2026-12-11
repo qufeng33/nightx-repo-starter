@@ -40,7 +40,7 @@
     "@nestjs/testing": "12.6.3",
     "@standard-schema/spec": "1.1.0",
     "@testcontainers/postgresql": "12.2.2",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "drizzle-kit": "1.0.0-rc.6",
     "pino-pretty": "13.2.0",
     "testcontainers": "12.2.2",
@@ -55,7 +55,7 @@
     },
     "runtime": {
       "name": "node",
-      "version": "26.14.0",
+      "version": "26.15.0",
       "onFail": "download"
     }
   }
