@@ -523,6 +523,7 @@ oxc 生成装饰器元数据时没有类型信息，部分写法的结果与 `ts
 - 另装与 Vite+ 内置版本相同的 `tsrs`，供编辑器语言服务使用，路径为 `node_modules/tsrs/tsdk`。
 - 不安装 `typescript` 包：类型检查与编辑器语言服务都由 tsrs 提供。不使用 Nest CLI。
 - `verbatimModuleSyntax` 已开启：只作类型使用的导入必须写成 `import type`。
+- `exactOptionalPropertyTypes` 已开启，`tsc --init` 生成的配置也开启它：可选属性 `name?: string` 可以不写，但不能显式写成 `undefined`。按 `{ ...默认值, ...选项 }` 合并时，值为 `undefined` 的属性照样覆盖默认值；开启后，给 `name?: string` 传 `undefined` 在传入处就报类型错误。值可能是 `undefined` 时，有值才写这个属性，如 `...(name === undefined ? {} : { name })`；属性本来就要接受 `undefined` 时，声明为 `name?: string | undefined`。
 - 导入项目中的文件写源文件的真实后缀 `.ts`（`allowImportingTsExtensions`），`#/` 开头的路径与 `import type` 也一样，与 Node.js 直接运行 TypeScript 时的要求一致；oxlint 的 `import/extensions` 报错拦截其他写法。
 - NestJS 使用旧式的实验装饰器：TC39 标准装饰器不支持参数装饰器，`@Inject()`、`@Body()` 都写不出来。所以开启 `experimentalDecorators` 与 `emitDecoratorMetadata`，后者生成依赖注入所需的参数类型元数据，关闭后注入的服务是 `undefined`。`reflect-metadata` 由 `@nestjs/core` 导入，入口不必再导入。
 - lint 有警告时检查也失败（`lint.options.denyWarnings`）：`vp check` 默认遇到警告照样以 0 退出。oxlint 的正确性类规则默认只报警告，设为错误，与逐条开启的规则同级。另外开启 ESLint 与 import 插件的 recommended、typescript-eslint 的 `strict-type-checked` 与 `stylistic-type-checked` 中不属于正确性类的规则；不开 oxlint 中属于 nursery 类的规则，它们不受语义化版本约束。与预设不同的选项及原因写在 `vite.config.ts` 的注释中。个别调用处的例外不关闭整条规则，在该行之前写 `// oxlint-disable-next-line <规则> -- <原因>`，如 `main.ts` 中传给 `NestFactory.create()` 的选项。

@@ -65,11 +65,14 @@ function templateCopies(outputDir: string) {
       .split("\0")
       // 工作区里已删除、但删除尚未提交的文件仍在 --cached 列表中。
       .filter((file) => file !== "" && fs.existsSync(path.join(templatesDir, file)))
-      .map((file) => ({
-        from: path.join(templatesDir, file),
-        to: path.join(outputDir, path.dirname(file)),
-        rename: PACKED_DOTFILES.get(path.basename(file)),
-      }))
+      .map((file) => {
+        const rename = PACKED_DOTFILES.get(path.basename(file));
+        return {
+          from: path.join(templatesDir, file),
+          to: path.join(outputDir, path.dirname(file)),
+          ...(rename === undefined ? {} : { rename }),
+        };
+      })
   );
 }
 

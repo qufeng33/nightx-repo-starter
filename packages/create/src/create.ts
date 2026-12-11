@@ -75,7 +75,7 @@ type Target =
 const inputEnded = new AbortController();
 
 interface CliArgs {
-  dir?: string;
+  dir: string | undefined;
   template?: string;
   overwrite?: boolean;
   interactive?: boolean;

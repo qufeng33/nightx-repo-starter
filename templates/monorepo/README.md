@@ -89,6 +89,7 @@ vite.config.ts          全仓共用的格式化、lint 与类型检查配置
   - 以相对路径继承 `base.json`。根目录的文件在 Node.js 中运行：`module` 设为 `nodenext`；同 Vite+ 的 monorepo 模板开启 `allowImportingTsExtensions`，导入本地文件写 `.ts` 后缀。
   - `exclude` 排除 `apps`、`packages`，Vite+ 的模板不排除。不排除时根配置也收录各包的文件，而包的选项与根目录不同（如 Nest 应用关闭 `erasableSyntaxOnly`），在根目录直接运行 `tsrs` 时按根目录的选项检查它们而报错。`pnpm-workspace.yaml` 加了工作区目录时，同步加进 `exclude`。
 - `verbatimModuleSyntax` 已开启：只作类型使用的导入必须写成 `import type`。
+- `exactOptionalPropertyTypes` 已开启，`tsc --init` 生成的配置也开启它：可选属性 `name?: string` 可以不写，但不能显式写成 `undefined`。按 `{ ...默认值, ...选项 }` 合并时，值为 `undefined` 的属性照样覆盖默认值；开启后，给 `name?: string` 传 `undefined` 在传入处就报类型错误。值可能是 `undefined` 时，有值才写这个属性，如 `...(name === undefined ? {} : { name })`；属性本来就要接受 `undefined` 时，声明为 `name?: string | undefined`。
 - `erasableSyntaxOnly` 已开启：不能写枚举、带运行时代码的命名空间与构造函数参数属性这类需要转换才能运行的 TypeScript 语法，源码去掉类型标注就是可运行的 JavaScript。NestJS 应用按 Nest 文档在构造函数参数上写 `private readonly` 注入依赖，在该应用的 `tsconfig.json` 中设为 `false`。
 - `skipLibCheck` 保持为 `true`，与 NestJS 官方的 typescript-starter 相同：不检查依赖自带的声明文件，依赖声明中的类型错误不会挡住本项目的类型检查。
 - 用 `vp pack` 输出类型声明（`.d.mts`）的库，要在 `tsconfig.json` 中开启 `declaration` 与 `isolatedDeclarations`，并为所有导出写明类型：没有 `typescript` 包，声明由 Oxc 逐个文件生成。
