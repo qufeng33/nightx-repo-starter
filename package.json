@@ -1,6 +1,7 @@
 {
   "name": "nightx-repo-starter",
   "private": true,
+  "type": "module",
   "scripts": {
     "build": "pnpm -r build",
     "check": "vp check && pnpm -r check",

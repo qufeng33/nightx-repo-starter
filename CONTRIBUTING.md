@@ -8,6 +8,7 @@
 package.json            根工作区：devEngines、vite-plus 与转到成员执行的脚本
 pnpm-workspace.yaml     工作区成员、catalog 与 overrides
 vite.config.ts          整个仓库的格式化、lint 与提交前检查的配置
+tsconfig.json           共享的编译选项与根目录文件的类型检查配置
 .gitattributes          所有文本文件以 LF 换行检出与提交
 LICENSE                 MIT 许可证全文，GitHub 据此识别许可证，不要加入其他内容
 AGENTS.md               给 AI 编程代理的规则
@@ -56,6 +57,7 @@ pnpm build   # 构建 packages/create/dist，并把模板复制进去
 ```
 
 - **格式化与 lint：** 只在根目录的 `vite.config.ts` 中配置，写在 `packages/create` 的配置里不起作用。格式化覆盖整个仓库，模板中的文件也按根配置格式化：模板改了 `fmt` 配置时，在根配置中给它同样的设置，如 nest 模板不格式化 `drizzle/`；三份配置都按 Oxfmt 的默认分组排序导入。lint 与类型检查跳过模板，模板用自己的配置。三份配置开启同一套 lint 规则：正确性类，加上 ESLint 与 import 插件的 recommended、typescript-eslint 的 `strict-type-checked` 与 `stylistic-type-checked`；改动规则时三份一起改，只服务于某套模板的选项除外。
+- **类型检查：** `vp check` 按离文件最近的 `tsconfig.json` 检查。根目录的 `tsconfig.json` 写共享的编译选项，只收录根目录的 TS 文件（`include: ["*.ts"]`），如 `vite.config.ts`；没有它时这些文件按 TypeScript 的默认选项检查，`noUncheckedIndexedAccess` 等选项不生效。`packages/create` 继承它，另加 `types: ["node"]`：根工作区只装 `vite-plus`，没有 `@types/node`。根配置不像 vite-plus 仓库那样用 `exclude` 排除子目录：根目录下还有被 git 忽略的 `.repo-research/` 与各自独立的模板工作区，漏排除一个，根程序就会收进它们的文件。
 - **提交前检查：** `pnpm install` 时安装 git hook。提交时对暂存的文件运行 `vp check --fix`，格式问题自动修正，lint 或类型错误使提交失败。
 - **CI：** 在 Ubuntu 上运行 `pnpm check` 与 `pnpm test`，推送到 main 与手动运行时另在 macOS 上运行；用 zizmor 检查工作流的安全问题，「CI 通过」汇总这些任务的结果；拉取请求另检查标题。与 create-vue、vite 不同，拉取请求不在 macOS 上运行：GitHub 的 macOS 运行器有时分配不到，任务没开始就被取消，挡住合并；它没有 Docker，只跑一部分测试，见下面的「端到端测试」。macOS 上的问题在合并后的运行中暴露。
 - **版本一致性：** 三个工作区中，同一个依赖、`overrides` 中同一个选择器与 `devEngines` 的版本必须相同；vite-plus 依赖的 `tsrs`、`vite` 等包，版本还要与已安装的 vite-plus 声明的相同。`pnpm check` 会检查这两项。升级时三处一起改。
