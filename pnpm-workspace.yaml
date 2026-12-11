@@ -17,6 +17,9 @@ allowBuilds:
   protobufjs: false
   ssh2: false
 
+# 依赖某个版本的可信度下降时拒绝安装，理由见 templates/nest/pnpm-workspace.yaml。
+trustPolicy: no-downgrade
+
 # 不链接依赖附带的 agent skill，理由见 templates/nest/pnpm-workspace.yaml。
 skills:
   dirs: []
