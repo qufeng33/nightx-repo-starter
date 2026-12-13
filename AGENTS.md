@@ -6,9 +6,9 @@
 
 - 只用 pnpm，查包信息用 `pnpm view`。改了代码或模板，根目录的 `pnpm check` 与 `pnpm test` 都要通过。
 - 两套模板是独立的工作区，在各自目录中安装和运行命令。
-- 根 `package.json` 只声明 `vite-plus`；升级依赖时三个工作区一起改。
+- 根 `package.json` 只声明 `vite-plus`；升级依赖时三个工作区一起改，要查的项见 CONTRIBUTING.md 的「依赖更新」。
 - 直接依赖写精确版本，选版本前用 `pnpm view <包> dist-tags` 看全部标签。
-- 升级 vite-plus 时，包括 Renovate 开的拉取请求，在同一分支上按模板 README 的「升级」一节同步 `catalog.vite` 与 `catalog.tsrs`。
+- 升级 vite-plus 时，按模板 README 的「升级」一节同步 `catalog.vite` 与 `catalog.tsrs`。
 
 ## 模板
 
